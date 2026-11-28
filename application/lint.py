@@ -134,37 +134,100 @@ def type_diffs(vals, defaults, path=""):
     return out
 
 
-def chk_helmvalues(root, changed):
-    """A HelmRelease whose values have a different type than the chart's own default for that key (renders fine, then ignores or misuses the setting).
-    The chart's values.yaml (helm show values) is the source of truth. shortcut: a chart that cannot be fetched is skipped, not failed; upgrade if that hides real misses."""
-    import yaml
-    def load(f):
-        try: return [d for d in yaml.safe_load_all(open(os.path.join(root, f), errors="ignore")) if isinstance(d, dict)]
-        except (OSError, yaml.YAMLError): return []
+def _repos(root):
+    """name -> spec of every HelmRepository in the tree."""
     repos = {}
     for d, _, fs in os.walk(root):
         if ".git" in d.split(os.sep): continue
         for f in fs:
             rel = os.path.relpath(os.path.join(d, f), root)
             if f.endswith((".yaml", ".yml")) and not is_template(rel):
-                for x in load(rel):
+                for x in _docs(root, rel):
                     if x.get("kind") == "HelmRepository": repos[(x.get("metadata") or {}).get("name")] = x.get("spec") or {}
-    errs = []
+    return repos
+
+
+def _chart_args(repos, cs):
+    """Chart reference arguments for helm (`<chart> --repo URL --version V` or an oci:// ref), or None when the release does not name a fetchable HelmRepository chart."""
+    repo = repos.get((cs.get("sourceRef") or {}).get("name"))
+    if not repo or not cs.get("chart") or not repo.get("url"): return None
+    oci = repo["url"].startswith("oci://")
+    args = [f"{repo['url'].rstrip('/')}/{cs['chart']}" if oci else cs["chart"]] + ([] if oci else ["--repo", repo["url"]])
+    return args + (["--version", str(cs["version"])] if cs.get("version") else [])
+
+
+def chk_helmvalues(root, changed):
+    """A HelmRelease whose values have a different type than the chart's own default for that key (renders fine, then ignores or misuses the setting).
+    The chart's values.yaml (helm show values) is the source of truth. shortcut: a chart that cannot be fetched is skipped, not failed; upgrade if that hides real misses."""
+    import yaml
+    repos, errs = _repos(root), []
     for f in ext(changed, ".yaml", ".yml"):
         if is_template(f): continue
-        for x in load(f):
+        for x in _docs(root, f):
             if x.get("kind") != "HelmRelease": continue
             spec = x.get("spec") or {}; cs = (spec.get("chart") or {}).get("spec") or {}; vals = spec.get("values")
-            repo = repos.get((cs.get("sourceRef") or {}).get("name"))
-            if not vals or not repo or not cs.get("chart") or not repo.get("url"): continue
-            oci = repo["url"].startswith("oci://")
-            cmd = ["helm", "show", "values", f"{repo['url'].rstrip('/')}/{cs['chart']}" if oci else cs["chart"]] + ([] if oci else ["--repo", repo["url"]])
-            if cs.get("version"): cmd += ["--version", str(cs["version"])]
-            rc, out = run(cmd, root, timeout=90)
+            args = _chart_args(repos, cs)
+            if not vals or not args: continue
+            rc, out = run(["helm", "show", "values", *args], root, timeout=90)
             if rc: continue
             try: defaults = yaml.safe_load(out) or {}
             except yaml.YAMLError: continue
             errs += lines("helm-values", "\n".join(f"{f}: {cs['chart']} {cs.get('version', '')}: values.{m}" for m in type_diffs(vals, defaults)))
+    return errs
+
+
+def render_diff(root, changed, base, cap=3500, limit=3):
+    """Verification evidence for the PR: for each changed HelmRelease, `helm template` before and after the change and a diff of the two renderings.
+    Reviewing rendered output beats reading YAML. Best effort: a chart that cannot be fetched or rendered is left out, never an error."""
+    import difflib, tempfile, yaml
+    repos, out = _repos(root), []
+    for f in ext(changed, ".yaml", ".yml"):
+        if len(out) >= limit or is_template(f) or base.get(f) is None: continue
+        old = {(x.get("metadata") or {}).get("name"): x for x in (d for d in yaml.safe_load_all(base[f].decode(errors="replace")) if isinstance(d, dict)) if x.get("kind") == "HelmRelease"} if base.get(f) else {}
+        for x in _docs(root, f):
+            name = (x.get("metadata") or {}).get("name")
+            if x.get("kind") != "HelmRelease" or name not in old: continue
+            cs = ((x.get("spec") or {}).get("chart") or {}).get("spec") or {}; ocs = ((old[name].get("spec") or {}).get("chart") or {}).get("spec") or {}
+            ours, theirs = _chart_args(repos, cs), _chart_args(repos, ocs)
+            if not ours or not theirs: continue
+            def render(args, spec):
+                with tempfile.NamedTemporaryFile("w", suffix=".yaml") as v:
+                    yaml.safe_dump(spec.get("values") or {}, v); v.flush()
+                    rc, text = run(["helm", "template", name, *args, "-f", v.name], root, timeout=120)
+                return None if rc else text
+            a, b = render(theirs, old[name].get("spec") or {}), render(ours, x.get("spec") or {})
+            if a is None or b is None: continue
+            d = "\n".join(l for l in difflib.unified_diff(a.splitlines(), b.splitlines(), "before", "after", n=2, lineterm="") if not l.startswith(("---", "+++")))
+            out.append(f"#### {f} ({name}): `helm template` before and after\n" + (f"```diff\n{d[:cap]}{'...' if len(d) > cap else ''}\n```" if d else "No difference in the rendered manifests."))
+    return "\n\n".join(out)
+
+
+def _docs(root, f):
+    import yaml
+    try: return [d for d in yaml.safe_load_all(open(os.path.join(root, f), errors="ignore")) if isinstance(d, dict)]
+    except (OSError, yaml.YAMLError): return []
+
+
+def chk_flux(root, changed):
+    """Flux and Kustomize layout, checked on the changed files only: a Flux Kustomization's `spec.path` is a directory in this repo and its `dependsOn` names a Kustomization
+    that exists; a kustomization.yaml lists only files and directories that exist (a removal that leaves a reference behind, or a new app wired to nothing)."""
+    errs, names = [], None
+    for f in ext(changed, ".yaml", ".yml"):
+        if is_template(f) or f.startswith(".github/"): continue
+        for d in _docs(root, f):
+            api, kind, spec = str(d.get("apiVersion", "")), d.get("kind"), d.get("spec") or {}
+            if kind == "Kustomization" and api.startswith("kustomize.toolkit.fluxcd.io"):
+                path = spec.get("path")
+                if isinstance(path, str) and path.startswith("./") and (spec.get("sourceRef") or {}).get("kind", "GitRepository") == "GitRepository" and not os.path.isdir(os.path.join(root, path)):
+                    errs.append(f"[flux] {f}: spec.path {path} is not a directory in this repo; create it in the same change or leave this Kustomization out")
+                deps = [x.get("name") for x in spec.get("dependsOn") or [] if isinstance(x, dict)]
+                if deps and names is None:
+                    names = {(x.get("metadata") or {}).get("name") for g in (os.path.join(dp, fn) for dp, _, fs in os.walk(root) if ".git" not in dp.split(os.sep) for fn in fs if fn.endswith((".yaml", ".yml"))) for x in _docs(root, os.path.relpath(g, root)) if x.get("kind") == "Kustomization"}
+                errs += [f"[flux] {f}: dependsOn {n!r} matches no Kustomization in this repo" for n in deps if names is not None and n not in names]
+            elif kind == "Kustomization" and api.startswith("kustomize.config.k8s.io"):
+                for ref in list(d.get("resources") or []) + list(d.get("components") or []):
+                    if isinstance(ref, str) and not re.match(r"[a-z]+://|git@", ref) and not os.path.exists(os.path.normpath(os.path.join(root, os.path.dirname(f), ref))):
+                        errs.append(f"[flux] {f}: lists {ref!r}, which does not exist")
     return errs
 
 
@@ -195,7 +258,7 @@ def chk_tflint(root, changed):
 
 
 AUTOFIX = {"terraform-fmt": fix_terraform_fmt}
-CHECKS = {"json": chk_json, "yaml": chk_yaml, "shell": chk_shell, "helm": chk_helm, "helm-values": chk_helmvalues,
+CHECKS = {"json": chk_json, "yaml": chk_yaml, "shell": chk_shell, "helm": chk_helm, "helm-values": chk_helmvalues, "flux": chk_flux,
           "kubernetes": chk_kubernetes, "terraform": chk_terraform, "tflint": chk_tflint}
 
 
