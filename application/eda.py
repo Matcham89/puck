@@ -216,6 +216,49 @@ def clip(text, n):
     text = text.strip()
     return text if len(text) <= n else text[:n].rstrip() + "\n[... truncated by the gate: open the file for the rest]"
 
+STOP = set("""add set the this that with from into only nothing else every under make also please change update bump remove delete rename should would could need needs have has not and for are was were can will all any
+ each new use used using using via per them they their its our out one two three get got let see run file files line lines value values version versions chart charts helmrelease helmreleases helm
+ yaml yml repo cluster team skip already them than then when where which while who what why how about after before because between both does done during either ever just like make many more most much must
+ other over same some such than too very want wants yes""".split())
+
+
+def discovery(root, instruction, top=8):
+    """Deterministic entry points for the agent: the repo files that mention the ticket's distinctive words (`git grep`, no model, no network).
+    Words that appear in over a quarter of the files carry no signal and are dropped. Returns (ranked [(path, [terms])], terms found nowhere).
+    The result is a starting point, never an answer: the right place may mention none of the words."""
+    terms = []
+    for w in re.findall(r"[A-Za-z][A-Za-z0-9_.-]{2,}", instruction):
+        w = w.strip(".-_").lower()
+        if len(w) >= 3 and w not in STOP and w not in terms: terms.append(w)
+    nfiles = len(sh(["git", "ls-files"], cwd=root, check=False).stdout.split()) or 1
+    hits, missing = {}, []
+    for t in terms[:16]:
+        files = [f for f in sh(["git", "grep", "-ilF", "-e", t, "--", "."], cwd=root, check=False).stdout.splitlines() if f]
+        files += [f for f in sh(["git", "ls-files", f"*{t}*"], cwd=root, check=False).stdout.splitlines() if f not in files]
+        if not files: missing.append(t); continue
+        if nfiles >= 20 and len(files) > nfiles // 4: continue
+        for f in files: hits.setdefault(f, []).append(t)
+    score = lambda f: sum(1.0 / (1 + len(sh(["git", "grep", "-ilF", "-e", t, "--", "."], cwd=root, check=False).stdout.split())) ** 0.5 for t in hits[f]) + sum(2 for t in hits[f] if t in f.lower())
+    ranked = sorted(hits, key=lambda f: (-score(f), f))[:top]
+    noun = r"(?:app|application|chart|service|release|helmrelease|operator|namespace|deployment|workload|controller|module)"
+    names = {m.lower() for m in re.findall(r"[`'\"]([A-Za-z][\w.-]+)[`'\"]", instruction) + re.findall(r"([A-Za-z][\w.-]+)\s+" + noun + r"\b", instruction, re.I) + re.findall(r"\b" + noun + r"\s+([A-Za-z][\w.-]+)", instruction, re.I)}
+    names |= {t for t in terms if re.search(r"[-_.0-9]", t)}
+    return [(f, hits[f]) for f in ranked], [t for t in missing if t in names]     # only name-like words: "killed" missing from the repo means nothing, "metalb chart" does
+
+
+def discovery_check(candidates, changed):
+    """Did the change land where discovery pointed? Returns the note the reviewer reads ("" when there is nothing to say). Not a rule: the author may be right."""
+    if not candidates or not changed: return ""
+    dirs = {os.path.dirname(c) for c in candidates}
+    near = lambda f: f in candidates or os.path.dirname(f) in dirs or os.path.basename(f) in ("kustomization.yaml", "ks.yaml")
+    off = [f for f in changed if not near(f)]
+    untouched = [c for c in candidates[:3] if c not in changed]
+    out = []
+    if off: out.append("changed files that are not among, or beside, the discovery candidates: " + ", ".join(off[:8]) + ". Check the change is in the right place.")
+    if untouched and len(untouched) == len(candidates[:3]) and not any(near(f) for f in changed): out.append("none of the top candidates were touched: " + ", ".join(untouched))
+    return " ".join(out)
+
+
 def brief(job):
     """Deterministic, LLM-free orientation for ANY repo: what may change, the layout, and the repo's own rules (CLAUDE.md, AGENTS.md,
     CONTRIBUTING.md, README.md, each capped). A plugin index is added when the repo has one. Same bytes for every job on the same
@@ -236,6 +279,12 @@ def brief(job):
         for name, cap in DOC_CAPS:
             f = f"{r}/{name}"
             if os.path.isfile(f): out.append(f"## {name}\n" + clip(open(f, errors="replace").read(), cap))
+        ranked, missing = discovery(r, job.get("instruction", ""))
+        if job.get("id"): R.hset(f"job:{job['id']}", "candidates", json.dumps([f for f, _ in ranked]))
+        if ranked or missing:
+            out.append("## Discovery: files that mention the ticket's own words (entry points found by git grep, NOT an answer: the right place may be elsewhere)\n"
+                       + "\n".join(f"- {f} ({', '.join(t)})" for f, t in ranked)
+                       + (f"\nNot found anywhere in the repo: {', '.join(missing[:8])}. If the ticket's subject is one of these, it may not exist here: ask instead of inventing it." if missing else ""))
         return "\n\n".join(out)
 
 KNOWLEDGE_CAP, FILE_CAP = 60000, 8000
@@ -324,7 +373,9 @@ def submit(job, data):
     if "playbook" in job.get("lint", []):
         r = sh(["/usr/local/bin/playbook-check.sh"], cwd=root, env={"PLAYBOOK_DIR": root}, check=False)
         if r.returncode: return False, scrub((r.stdout + r.stderr).strip()[-1500:])
-    R.hset(f"job:{job['id']}", mapping={"validated": hashlib.sha256(data).hexdigest(), "pr": pr, "files": json.dumps(changed + gone), **({"learned": learned} if learned else {}), "title": pr.splitlines()[0].lstrip("# ").strip()[:120] or "(untitled)"})
+    try: evidence = lint.render_diff(root, changed, olds) if "helm-values" in job.get("lint", []) else ""     # the rendered change, as evidence for the reviewer and the PR (best effort)
+    except Exception as e: evidence = ""; print("render_diff failed:", str(e)[:200], flush=True)
+    R.hset(f"job:{job['id']}", mapping={"evidence": scrub(evidence)[:9000], "validated": hashlib.sha256(data).hexdigest(), "pr": pr, "files": json.dumps(changed + gone), **({"learned": learned} if learned else {}), "title": pr.splitlines()[0].lstrip("# ").strip()[:120] or "(untitled)"})
     return True, "checks passed" + (f"; auto-formatted: {', '.join(fixed)}" if fixed else "")
 
 def obo_line(job):
@@ -346,6 +397,8 @@ def publish(job):
     w = f"{DATA}/work/{job['id']}/r"
     branch = job["branch"]; fix = bool(job.get("work_branch"))
     title = pr.splitlines()[0].lstrip("# ").strip()[:200]; body = "\n".join(pr.splitlines()[1:]).strip()
+    ev = R.hget(f"job:{job['id']}", "evidence")
+    if ev: body += "\n\n---\n### Verification evidence (generated by the gate, not written by the agent)\n" + ev
     if job["ticket_key"] and job["ticket_key"] not in title: title = f"{job['ticket_key']}: {title}"
     if not fix and branch_taken(w, branch):
         raise RuntimeError(f"branch {branch} already exists on {job['repo']} (an earlier run of this ticket, or a closed PR whose branch was not deleted). Delete the branch on GitHub, then retry.")
