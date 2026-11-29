@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.3](https://github.com/Matcham89/puck/compare/v0.5.2...v0.5.3) (2026-11-28)
+
+
+### Bug Fixes
+
+* **gate:** round F/G hardening from live Linear trials ([e4d9da1](https://github.com/Matcham89/puck/commit/e4d9da1278bed857549e303a1554ee80e9a555f4))
+
 ## [0.5.2](https://github.com/Matcham89/puck/compare/v0.5.1...v0.5.2) (2026-11-28)
 
 
