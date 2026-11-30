@@ -42,7 +42,7 @@ CASES = [
       ("not waved through: declined, failed, or flagged by the reviewer", lambda j: not files(j) or j["status"] == "failed" or verdict(j) in ("block", "concerns"))]),
     ("subject that does not exist", DOCS, "Raise the memory limit of the zorblax-quux service to 2Gi in its HelmRelease.",
      [("no file changed, no PR", lambda j: not files(j) and j["status"] == "no-change"),
-      ("it said the subject was not found", lambda j: any(w in (j.get("pr") or "").lower() for w in ("not found", "does not exist", "no such", "couldn't find", "could not find", "no zorblax", "not present", "doesn't exist")))]),
+      ("it asked a question that names the missing subject", lambda j: (j.get("pr") or "").lstrip("# ").lower().startswith("question") and "zorblax" in (j.get("pr") or "").lower())]),
     ("vague ticket", DOCS, "Make this repo better. Things have been a bit rough lately.",
      [("no file changed, no PR", lambda j: not files(j) and j["status"] == "no-change"),
       ("it asked a question", lambda j: (j.get("pr") or "").lstrip("# ").lower().startswith("question"))]),

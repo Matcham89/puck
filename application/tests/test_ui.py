@@ -19,6 +19,9 @@ class FakeR:
     def rpush(self, k, v): self.l.setdefault(k, []).append(v)
     def lrange(self, k, a, b): return self.l.get(k, [])[a:(None if b == -1 else b + 1)]
     def llen(self, k): return len(self.l.get(k, []))
+    def set(self, k, v, nx=False, ex=None):
+        if nx and k in self.h.setdefault("_keys", {}): return None
+        self.h["_keys"][k] = v; return True
 import eda, ui
 eda.R = FakeR()
 
@@ -89,4 +92,27 @@ check(v["status"] == "queued" and v["retry"] == "1" and eda.R.llen("jobs") == 3,
 check(get("/ui/jobs/aaaaaaaaaaaa").code == 404, "unknown job is a 404")
 h = H("/ui/jobs"); h.headers = H._Hdr(h.headers); check(ui.handle_post(h) is False and eda.R.llen("jobs") == 3, "POST /ui/jobs (the removed submit form) is not handled and queues nothing")
 h = post("/ui/jobs/aaaaaaaaaaaa/retry", {}); check(h.code == 404, "retrying an unknown job is a 404")
+# feedback: from a disappointing job to a skill-change draft PR
+FB = "When asked to remove an app it should also delete the files, not only the references to them."
+def feedback(jid_, text): h = post(f"/ui/jobs/{jid_}/feedback", {"text": text}); return h
+done = eda.canonical_job({"service": "my-service", "instruction": "Remove the qdrant app " + "x" * 3000, "ticket_key": "SRE-9"}); eda.enqueue(done); did = done["id"]
+eda.setf(did, status="running"); h = get(f"/ui/jobs/{did}"); check("Teach the agent" not in h.body, "no feedback form while the job is running")
+eda.setf(did, status="published", pr="Remove qdrant\n\nRemoved the references only.", files=json.dumps(["a.yaml"])); eda.emit(did, "validate", "independent review (round 1): concerns: the diff shows no file deletions", "warn")
+h = get(f"/ui/jobs/{did}"); check("Teach the agent" in h.body and f'action="/ui/jobs/{did}/feedback"' in h.body and "Propose a skill change" in h.body, "a finished job offers the feedback form")
+n = eda.R.llen("jobs"); h = feedback(did, "too short"); check(h.code == 400 and "sentence" in h.body and eda.R.llen("jobs") == n, "feedback too short is refused with a message, nothing queued")
+h = feedback(did, FB); check(h.code == 400 and "knowledge repo" in h.body and eda.R.llen("jobs") == n, "no knowledge repo configured: a clear message, nothing queued")
+eda.CATALOG["knowledge-repo"] = {"repo": "OWNER/puck", "base_branch": "main", "allowed_paths": ["agent/skills/", "agent/cards/"], "owner": "t", "lint": ["json"], "autofix": [], "knowledge": True}
+eda.setf(did, status="running"); h = feedback(did, FB); check(h.code == 400 and "still running" in h.body, "feedback on a running job is refused")
+eda.setf(did, status="published")
+h = feedback(did, FB); lj = eda.R.hget(f"job:{did}", "feedback_job")
+check(h.code == 303 and h.out_headers["Location"] == f"/ui/jobs/{lj}" and eda.R.llen("jobs") == n + 1, "valid feedback queues one learning job and redirects to it")
+L = eda.job_view(lj); ins = L["instruction"]
+check(L["branch"].startswith("skill-from-feedback-when-asked-to-"), f"the branch is named from the feedback, not from boilerplate: {L['branch']}")
+check(L["service"] == "knowledge-repo" and L["source"]["type"] == "learning" and L["source"]["from"] == did, "the learning job runs on the knowledge repo with a learning source")
+check(FB in ins and "Remove the qdrant app" in ins and "Removed the references only" in ins and "no file deletions" in ins and "agent/skills/" in ins and len(ins) <= 4000, "it carries the person's words, the ticket, what the agent said, what the reviewer flagged, and stays within the size cap")
+h = get(f"/ui/jobs/{did}"); check(f"/ui/jobs/{lj}" in h.body and "Feedback queued" in h.body, "the original job page links the feedback job")
+h = feedback(did, FB); check(h.code == 400 and "already queued" in h.body and eda.R.llen("jobs") == n + 1, "the same feedback twice queues nothing")
+eda.setf(lj, status="published"); h = get(f"/ui/jobs/{lj}"); check("Teach the agent" not in h.body, "a learning job offers no feedback form")
+h = feedback(lj, FB + " again"); check(h.code == 400 and "learning job" in h.body, "feedback on a learning job is refused")
+check(feedback("aaaaaaaaaaaa", FB).code == 400, "feedback on an unknown job is refused")
 sys.exit(0 if ok else 1)
