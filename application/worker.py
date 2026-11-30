@@ -3,7 +3,7 @@ Loop (PDF: fail x3 -> back to the agent): the gate must hold a validated submiss
 the same session with the validator's error text, up to MAX_ATTEMPTS."""
 import hashlib, json, os, signal, threading, time, urllib.error, urllib.request, uuid
 from eda import R, jobof, emit, setf, ACTOR, CATALOG, canonical_job, enqueue
-import eda, jira, linear
+import eda, jira, linear, plane
 
 A2A = os.environ.get("A2A_URL", "http://kagent-controller.kagent.svc:8083/agents/event-driven-ai/sre-agent")
 REVIEW = os.environ.get("REVIEW_A2A_URL")      # the independent reviewer agent; unset = no review (unit tests, or a cluster without it)
@@ -83,14 +83,21 @@ def learn(jid, job):
     j = canonical_job(ev); j["source"] = {"type": "learning", "from": jid}; enqueue(j)
     emit(jid, "done", f"lesson queued as job {j['id']} on {key} (draft PR for human review)")
 
+NOTIFY_RETRY = 5
+
 def finish(jid, job, state, detail=""):
     """Terminal bookkeeping: queue any lesson, write the outcome back to the originating ticket (best effort) and log how that went."""
     if state in ("published", "validated-dry-run", "ci-failed", "ci-timeout"):
         try: learn(jid, job)
         except Exception as e: emit(jid, "done", f"could not queue the lesson: {str(e)[:150]}", "warn")
-    res = jira.notify(job, state, detail)
-    if res == "skipped": res = linear.notify(job, state, detail)
-    if res != "skipped": emit(jid, "done", f"Jira {job.get('source', {}).get('key', '')}: {res}", "info" if res == "commented" else "warn")
+    for tracker in (jira, linear, plane):         # each notifies only its own job.source.type and answers "skipped" otherwise
+        for attempt in range(3):                  # a blip in the tracker (or a restart of it) must not leave the ticket silent, In Progress and claimed
+            try: res = tracker.notify(job, state, detail)
+            except Exception as e: res = f"comment failed: {str(e)[:120]}"
+            if not str(res).startswith("comment failed") or attempt == 2: break
+            time.sleep(NOTIFY_RETRY)
+        if res != "skipped": break
+    if res != "skipped": emit(jid, "done", f"{(job.get('source') or {}).get('type', 'tracker').capitalize()} {job.get('ticket_key', '')}: {res}", "info" if res == "commented" else "warn")
 
 def attempts(jid, job, fb=None, fix=False):
     """Up to MAX fresh-session attempts until the gate holds a validated submission. Returns (result, text): validated | unrelated | failed."""
@@ -276,8 +283,8 @@ def resume(jid):
     ci_loop(jid, jobof(jid), R.hget(f"job:{jid}", "pr_url"))
 
 def main():
-    signal.signal(signal.SIGTERM, lambda *_: (stop.set(), linear.halt.set()))   # as PID 1 the default would ignore it, and a dying pod kept taking jobs
-    print("worker up", flush=True); last = 0; linear.start()
+    signal.signal(signal.SIGTERM, lambda *_: (stop.set(), linear.halt.set(), plane.halt.set()))   # as PID 1 the default would ignore it, and a dying pod kept taking jobs
+    print("worker up", flush=True); last = 0; linear.start(); plane.start()
     while not stop.is_set():
         if time.time() - last > 30: recover(); last = time.time()
         item = R.brpop(["jobs", "ci-resume"], timeout=5)

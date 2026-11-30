@@ -63,6 +63,18 @@ R.brpop = brpop_then_term
 worker.main()
 check(seen == [("j1", 1)], "the lease exists while the job runs")
 check(R.exists(worker.LEASE("j1")) == 0, "the lease is released when the job ends")
+# the write-back to the ticket survives a tracker blip: retried, and the outcome is always logged
+worker.NOTIFY_RETRY = 0; seq = ["comment failed: blip", "commented"]; EVENTS.clear()
+real = (worker.jira, worker.linear, worker.plane)
+worker.jira = types.SimpleNamespace(notify=lambda *a: "skipped"); worker.linear = types.SimpleNamespace(notify=lambda *a: "skipped")
+worker.plane = types.SimpleNamespace(notify=lambda *a: seq.pop(0))
+worker.finish("fj", {"source": {"type": "plane"}, "ticket_key": "AGT-1"}, "no-change", "x")
+check(seq == [] and any("Plane AGT-1: commented" in m for _, _, m in EVENTS), "a failed write-back is retried and the result logged")
+def boom(*a): raise RuntimeError("down")
+worker.plane = types.SimpleNamespace(notify=boom); EVENTS.clear()
+worker.finish("fj", {"source": {"type": "plane"}, "ticket_key": "AGT-1"}, "no-change", "x")
+check(any("comment failed" in m and l == "warn" for _, l, m in EVENTS), "a tracker that keeps raising is reported as a warning, never raised or silent")
+worker.jira, worker.linear, worker.plane = real
 # a job that dies with an exception still tells its ticket (it used to stay In Progress, silently)
 R.q.clear(); R.keys.clear(); told = []; R.hset("job:boom", mapping={"status": "running", "job": "{}"}); R.q.append("boom")
 worker.stop.clear(); worker.run = lambda jid: (_ for _ in ()).throw(RuntimeError("branch exists")); worker.jobof = lambda jid: {"id": jid}

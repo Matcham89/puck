@@ -1,6 +1,6 @@
 # Personal agent plan: Linear in, reviewed draft PRs out
 
-Status (2026-11-28): Phase 1 works end to end on a local kind cluster against live Linear and a real repo (`home-cluster`); now in the improve loop below. Goal: use puck as a personal ticket-workload tool that works the same at any company or on side projects. File tickets in Linear, let agents work as many as I like in parallel, review the draft PRs, and widen what the agent may do only as the evidence earns it.
+Status (2026-11-30): Phase 1 works end to end on a local kind cluster against live Linear, **self-hosted Plane** and a real repo (`home-cluster`); the improve loop below has run about 30 trials. Plane is the tracker of choice for a personal tool: it runs in the same cluster, so only the LLM and GitHub calls leave the machine. Linear and Jira keep working beside it. Goal: use puck as a personal ticket-workload tool that works the same at any company or on side projects. File tickets in Linear, let agents work as many as I like in parallel, review the draft PRs, and widen what the agent may do only as the evidence earns it.
 
 ## Where we are
 **Working, verified live** (local kind cluster, Linear team CHR, target `Matcham89/home-cluster`, about 22 tickets over five rounds):
@@ -21,7 +21,9 @@ Status (2026-11-28): Phase 1 works end to end on a local kind cluster against li
 - Not confirmed: one actor per job in the substrate (look at the kagent Actors page), that the agentgateway log database fills, `agctl standalone analytics`.
 - Job events still say "acting on behalf of unattributed" and label the write-back "Jira"; both are cosmetic, and a persona replaces the attribution later.
 - The GitHub token covers everything the owner has; the catalog is what limits it to one repo. Narrow it before more repos are added.
-- Not built yet: webhooks (needs a tunnel; polling is the fallback), the chat agent that files tickets, the router and domain packs (Phase 2).
+- Plane specifics: webhooks are possible without a tunnel (Plane and the intake are in the same cluster; the signature is a hex HMAC in `X-Plane-Signature`) but polling is what is built and verified. The chart ships public example secrets; supply your own (`external_secrets.app_keys_existingSecret`) before exposing it. The worker pod can lose a SIGTERM that arrives before Python installs its handler (a PID 1 quirk): two rollouts back to back left a zombie worker that kept polling.
+- Not built yet: the chat agent that files tickets, the router and domain packs (Phase 2).
+- **Next: a clear path from "I did not like how it handled that job" to a new or changed skill** (below).
 
 ## The improve loop (what happens next, repeated several times)
 1. **Clean up:** delete the last batch of test tickets, close their draft PRs, delete their branches.
@@ -57,6 +59,7 @@ Status (2026-11-28): Phase 1 works end to end on a local kind cluster against li
 | G2 | a five-ticket burst (two workers) produced five minimal single-file PRs | none needed |
 | G2 | a rerun of a published ticket hit its own branch and the job died on the `worker error` path, which never wrote back: the ticket sat In Progress with no comment | worker errors and give-ups after repeated restarts now call `finish`, so the ticket gets the reason and is parked in Backlog (verified live on CHR-58) |
 | H | CHR-63 to 66 (replicas, typo'd chart, a Kustomization to a missing path, an app removal) | the evidence section appeared on a real PR (a `helm template` diff of `replicas: 1` to `2`); the missing-path Kustomization now stops with a question instead of a PR; the removal deleted 7 files and left no reference behind | discovery, Flux layout check, rendered evidence, layer statement (below) |
+| I | AGT-1 to 5 and CHR-67: self-hosted Plane next to Linear | a Plane work item went Todo -> In Progress -> draft PR -> In Review with comments (AGT-3, PR #252); a missing `repo:` label got one warning; a dry run and a no-change were parked; a Linear ticket ran in the same worker at the same time (CHR-67, PR #251). Two write-backs (AGT-2, AGT-5) were lost while I changed the cluster under the worker, leaving the items In Progress; re-notifying worked | `finish` retries and always logs; Plane adapter, tests, install, bootstrap, gateway |
 
 ### Input from an external design review (`SRE Agent Pipeline Design Review and Next Steps.md`)
 Taken as proposals to validate, not decisions. Scope here stays one repo (`home-cluster`) on the local kind cluster.
@@ -72,6 +75,14 @@ Taken as proposals to validate, not decisions. Scope here stays one repo (`home-
 | Deterministic discovery before the agent starts, and a check afterwards (4) | Built for one repo: `eda.discovery` runs `git grep` on the ticket's distinctive words (generic words dropped), the brief lists ranked candidate files as entry points and names things found nowhere (a typo'd `metalb` shows up as not found); `eda.discovery_check` tells the reviewer when the change landed away from the candidates. Org-wide search, multi-repo tickets and one ticket to several PRs stay out of scope until more than one repo is configured |
 | Spec-first planning before an auto-ticketing orchestrator (9) | Out of scope; applies when the chat agent files tickets |
 | Filesystem MCP instead of git/grep (10) | Not adopted; agrees with the review |
+
+## Next: from a disappointing job to a skill
+Today a lesson reaches the agent only when the agent writes one itself (a `LEARNED.md` in its own job, gated by `lesson_check`). The human who just read a weak PR has no direct route. The path to build, deterministic where it can be:
+1. **Say it where the work is.** A comment on the ticket or the PR beginning `/skill ...` (or a `skill-feedback` label with the comment as the text) is the trigger. The poller already reads both trackers.
+2. **A job of type `learning`, seeded with evidence.** The gate gives the agent the job's ticket, diff, PR body, reviewer findings and the human's words, and asks for the smallest change to `agent/skills/` or `agent/cards/`: edit an existing skill if one covers the topic (found by name and description), else add one.
+3. **The same gates as self-learning:** `lesson_check` (size, general, no ticket keys or repo names), the validator for skill structure, protected paths, then a draft PR to puck for the human to merge. Nothing goes live unreviewed.
+4. **An eval case from the same evidence.** The ticket that disappointed becomes a case in `evals/run.py`, so the skill is proven by rerunning it, not asserted.
+5. **Close the loop in the tracker:** a comment on the ticket linking the skill PR.
 
 ## Principles it follows
 - **Trust ladder.** Every PR reviewed by me, then sampled, then agent-merged for narrow classes with strong verification. Never skip a rung.

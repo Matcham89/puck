@@ -1,0 +1,32 @@
+# Plane behind the Agent Gateway (Gateway API), replacing the chart's ingress. Needs deployment/kubernetes/gateway/install.sh first.
+# Plane trusts the origin http://localhost:8090 (values.yaml licenseDomain), so reach it at http://localhost:8090/ with:
+#   kubectl --context kind-event-driven-ai -n plane port-forward svc/plane 8090:80
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: {name: plane, namespace: plane}
+spec:
+  gatewayClassName: agentgateway
+  listeners:
+  - {name: http, port: 80, protocol: HTTP, allowedRoutes: {namespaces: {from: Same}}}
+---
+# Same path routing the chart's ingress would render (most specific prefixes win; everything else is the web app).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: plane, namespace: plane}
+spec:
+  parentRefs: [{name: plane, sectionName: http}]
+  rules:
+  - matches: [{path: {type: PathPrefix, value: /api/}}, {path: {type: PathPrefix, value: /auth/}}, {path: {type: PathPrefix, value: /graphql/}}, {path: {type: PathPrefix, value: /marketplace/}}, {path: {type: PathPrefix, value: /static/}}, {path: {type: PathPrefix, value: /dav/}}]
+    backendRefs: [{name: plane-app-api, port: 8000}]
+  - matches: [{path: {type: PathPrefix, value: /spaces/}}]
+    backendRefs: [{name: plane-app-space, port: 3000}]
+  - matches: [{path: {type: PathPrefix, value: /god-mode/}}]
+    backendRefs: [{name: plane-app-admin, port: 3000}]
+  - matches: [{path: {type: PathPrefix, value: /live/}}]
+    backendRefs: [{name: plane-app-live, port: 3000}]
+  - matches: [{path: {type: PathPrefix, value: /silo/}}]
+    backendRefs: [{name: plane-app-silo, port: 3000}]
+  - matches: [{path: {type: PathPrefix, value: /uploads}}]
+    backendRefs: [{name: plane-app-minio, port: 9000}]
+  - matches: [{path: {type: PathPrefix, value: /}}]
+    backendRefs: [{name: plane-app-web, port: 3000}]

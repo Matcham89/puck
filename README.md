@@ -15,9 +15,9 @@ One fine-grained PAT (`secrets/git_token`) covers puck plus the targets, **conte
 
 ```
 agent/        the bot's own knowledge: AGENTS.md, skills/, cards/   (read-only to the agent; it learns only via reviewed draft PRs)
-application/  services image: intake, worker, gate, jobs/logs UI, lint, Jira and Linear adapters + simulator, unit tests
+application/  services image: intake, worker, gate, jobs/logs UI, lint, Jira / Linear / Plane adapters + simulator, unit tests
 deployment/
-  kubernetes/ one dir per component, each with an install.sh: cluster/ (kind + Substrate), kagent/, agentgateway/, app/ (services + catalog); up.sh runs them all
+  kubernetes/ one dir per component, each with an install.sh: cluster/ (kind + Substrate), kagent/, agentgateway/ (LLM gateway), app/ (services + catalog); up.sh runs them all. Optional: gateway/ (Gateway API + Agent Gateway controller) and plane/ (self-hosted Plane as the ticket tracker)
 tests/        end-to-end tests against a running cluster
 docs/         architecture write-up
 ```
