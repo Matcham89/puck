@@ -23,7 +23,7 @@ Status (2026-11-30): Phase 1 works end to end on a local kind cluster against li
 - The GitHub token covers everything the owner has; the catalog is what limits it to one repo. Narrow it before more repos are added.
 - Plane specifics: webhooks are possible without a tunnel (Plane and the intake are in the same cluster; the signature is a hex HMAC in `X-Plane-Signature`) but polling is what is built and verified. The chart ships public example secrets; supply your own (`external_secrets.app_keys_existingSecret`) before exposing it. The worker pod can lose a SIGTERM that arrives before Python installs its handler (a PID 1 quirk): two rollouts back to back left a zombie worker that kept polling.
 - Not built yet: the chat agent that files tickets, the router and domain packs (Phase 2).
-- **Next: a clear path from "I did not like how it handled that job" to a new or changed skill** (below).
+- **Next: tracker comments as the feedback trigger, then an eval case per feedback** (see "From a disappointing job to a skill").
 
 ## The improve loop (what happens next, repeated several times)
 1. **Clean up:** delete the last batch of test tickets, close their draft PRs, delete their branches.
@@ -76,13 +76,13 @@ Taken as proposals to validate, not decisions. Scope here stays one repo (`home-
 | Spec-first planning before an auto-ticketing orchestrator (9) | Out of scope; applies when the chat agent files tickets |
 | Filesystem MCP instead of git/grep (10) | Not adopted; agrees with the review |
 
-## Next: from a disappointing job to a skill
-Today a lesson reaches the agent only when the agent writes one itself (a `LEARNED.md` in its own job, gated by `lesson_check`). The human who just read a weak PR has no direct route. The path to build, deterministic where it can be:
-1. **Say it where the work is.** A comment on the ticket or the PR beginning `/skill ...` (or a `skill-feedback` label with the comment as the text) is the trigger. The poller already reads both trackers.
-2. **A job of type `learning`, seeded with evidence.** The gate gives the agent the job's ticket, diff, PR body, reviewer findings and the human's words, and asks for the smallest change to `agent/skills/` or `agent/cards/`: edit an existing skill if one covers the topic (found by name and description), else add one.
-3. **The same gates as self-learning:** `lesson_check` (size, general, no ticket keys or repo names), the validator for skill structure, protected paths, then a draft PR to puck for the human to merge. Nothing goes live unreviewed.
-4. **An eval case from the same evidence.** The ticket that disappointed becomes a case in `evals/run.py`, so the skill is proven by rerunning it, not asserted.
-5. **Close the loop in the tracker:** a comment on the ticket linking the skill PR.
+## From a disappointing job to a skill (built, first slice)
+Built: the job page has a feedback form; `eda.feedback_job` queues a learning job on the knowledge repo with the evidence, and the usual gates turn it into a draft PR that adds or changes one skill (`docs/getting-started.md`, "Teach the agent"). First live run: feedback on the metrics-server removal (CHR-66) produced `agent/skills/remove-gitops-app/SKILL.md` (general, no repo names; it asks for every leftover reference to be cleaned and for a "what pruning will delete" statement), reviewed in three rounds, CI green. Also found while doing it: the local catalog had no `knowledge` entry, so in every earlier trial the agent ran with **no rules, cards or skills**; now connected, and the eval suite still passes 5/5.
+Still to build, in this order:
+1. **Trigger from the tracker**: a comment `/skill <what it should have done>` on the Plane or Linear ticket calls the same `feedback_job`, and the learning job's draft PR link is posted back on the ticket.
+2. **An eval case from the same evidence**, so the skill is proven by rerunning the disappointing ticket, not asserted.
+3. **Update-vs-add by search**: today the agent is told to list `agent/skills/` first; a deterministic match of the feedback against skill names and descriptions would hand it the likely candidate.
+4. **Skill health**: usage per skill (which skill a run followed), so unused or contradicting skills are visible, and a size budget report before the 60 000-character knowledge cap bites.
 
 ## Principles it follows
 - **Trust ladder.** Every PR reviewed by me, then sampled, then agent-merged for narrow classes with strong verification. Never skip a rung.

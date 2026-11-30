@@ -11,6 +11,11 @@
 {% if job.ci %}<p>CI: {{ job.ci }}</p>{% endif %}
 {% if job.status == 'failed' %}<h3>Error</h3><pre>{{ job.error }}</pre>
 <form method="post" action="/ui/jobs/{{ job.id }}/retry"><button>Retry</button> <small class="muted">(restores the last upload in a fresh session; only what the checks reported is fixed)</small></form>{% endif %}
+{% if job.status in ('published', 'no-change', 'failed', 'validated-dry-run', 'ci-failed', 'ci-timeout') and (job.source or {}).type != 'learning' %}
+<details {% if job.feedback_job %}open{% endif %}><summary>Not happy with how this went? Teach the agent</summary>
+{% if job.feedback_job %}<p>Feedback queued: <a href="/ui/jobs/{{ job.feedback_job }}">job {{ job.feedback_job }}</a> opens a draft PR that changes or adds a skill. Review and merge it and the next run uses it.</p>{% endif %}
+<form method="post" action="/ui/jobs/{{ job.id }}/feedback"><textarea name="text" rows="4" style="width:100%" placeholder="What should it have done differently? e.g. when asked to remove an app it should also delete the files, not just the references to them." required minlength="10"></textarea>
+<button>Propose a skill change</button> <small class="muted">(opens a draft PR on the knowledge repo, with this job's request, PR text and what the checks and reviewer flagged; nothing goes live until you merge it)</small></form></details>{% endif %}
 {% if subs %}<h3>Validator results</h3>
 <table><tr><th>Time</th><th>Result</th><th>Report</th></tr>{% for s in subs %}<tr><td>{{ s.t }} UTC</td><td class="{{ 'pass' if s.ok else 'fail' }}">{{ 'PASS' if s.ok else 'FAIL' }}</td><td><pre style="margin:0">{{ s.msg }}</pre></td></tr>{% endfor %}</table>{% endif %}
 <details open><summary>Event log</summary>
