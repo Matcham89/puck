@@ -147,12 +147,12 @@ def git(root, *a, check_=True):
 
 def cmd_publish(root, args):
     """Branch, commit and open a draft PR with only what changed under agent/. The gate reads agent/ from the base branch on every job, so it is live the moment you merge."""
-    changed = [l[3:] for l in git(root, "status", "--porcelain", "--", "agent").splitlines()]
+    changed = [l[3:] for l in git(root, "status", "--porcelain", "-uall", "--", "agent").splitlines()]
     if not changed: print("nothing changed under agent/"); return 1
     errs, warns = check(root, names=local_names(root))
     if errs: print("\n".join(errs)); print("fix these first (`./skill check`)"); return 1
     skills = sorted({p.split("/")[2] for p in changed if p.startswith("agent/skills/")} | {os.path.basename(p)[:-3] for p in changed if p.startswith("agent/cards/")})
-    new = any(l.startswith("??") or l.startswith("A") for l in git(root, "status", "--porcelain", "--", "agent").splitlines())
+    new = any(l.startswith("??") or l.startswith("A") for l in git(root, "status", "--porcelain", "-uall", "--", "agent").splitlines())
     title = f"{'feat' if new else 'fix'}(skills): {'add' if new else 'update'} {', '.join(skills) or 'agent rules'}"
     branch = "skill/" + "-".join(skills)[:50] if skills else "skill/agent-rules"
     git(root, "checkout", "-B", branch); git(root, "add", "agent"); git(root, "commit", "-s", "-q", "-m", title)
