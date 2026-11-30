@@ -11,7 +11,7 @@ Status (2026-11-30): Phase 1 works end to end on a local kind cluster against li
 - CI on `home-cluster` is `flate` (replaced the deprecated flux-local, whose test job had only been checking 5 Kustomizations); a PR's `Test` renders the whole tree.
 - Observability: agentgateway keeps a request log with prompts (`llm: full`), the kagent UI is on, the substrate worker pool runs 4 workers. Web UI is jobs and logs only, with a repo filter.
 
-**Merged:** #11 adapter, #12 start state by name, #13 jobs-and-logs UI, #15 gateway logging + 4 substrate workers, #16 review loop on concerns, #18 three review rounds + reachable restore URL + Backlog parking. **Open:** the round F hardening branch (below).
+**Merged:** #11 adapter, #12 start state by name, #13 jobs-and-logs UI, #15 gateway logging + 4 substrate workers, #16 review loop on concerns, #18 three review rounds, #22 round F/G/H hardening (helm-values and flux lint, deletions, discovery, rendered evidence), #24 self-hosted Plane + Gateway API ingress. **Open:** the feedback-to-skill work (`/skill` comments, `./skill`, shared skill rules, `agent/README.md`) and two skill PRs the pipeline wrote from feedback (puck#26 `remove-gitops-app`, puck#28 a `helm-chart-change` update). **Next:** Phase 6, run it on a server (below).
 
 **Known gaps** (each becomes a gate, an eval case or a fix, not more prompt text):
 - **Wrong Helm values type.** Built (`helm-values` lint, `lint.type_diffs`): a HelmRelease value whose type differs from the chart's own `helm show values` default is rejected. Limits: keys the chart leaves commented out or null have no default to compare, and a chart that cannot be fetched is skipped. The CHR-25 case that prompted it was a misdiagnosis: qdrant chart 1.18.2 does support `apiKey.valueFrom` (it reads the secret with `lookup` at render time), so a human should still check ordering (the Secret must exist before the HelmRelease renders).
@@ -85,6 +85,36 @@ Still to build, in this order:
 3. **Skill health**: which skill a run followed, so unused or contradicting skills are visible, and a size report before the 60 000-character cap bites.
 4. **Jira** has no comment trigger (webhook based); the form and `./skill` work for it.
 
+## Evals grow from use (decision, 2026-11-30)
+Evals will come mostly from real, daily use, not from guessing ahead: where an output is deterministic we gate it (lints, the gate, `lesson_check`), and the rest is learned by using the tool on actual tasks and turning each disappointment into a skill (`/skill`) and, when it is worth it, a case in `evals/run.py`. We do not build a large eval suite in advance. Two guards keep that honest: (1) skills never go live unreviewed (a draft PR you merge), so a missing eval blocks nothing but is a risk to watch; (2) `application/evals/reasons.py` is run after each batch of real work, and each skill PR carries the feedback job it came from, so a regression case can be written from the evidence later. Revisit when skills start to contradict each other or the 60 000-character knowledge budget gets tight.
+
+## Phase 6: run it on a server and use it from a URL (planned, not this session)
+Goal: fork puck, run it on a dedicated Kubernetes cluster on the standalone server, deployed by Flux, and use it from the laptop through URLs only: Plane to file and review tickets, the puck UI for jobs, logs and feedback. The laptop runs nothing and can be off. The kind cluster stays as the place to try a change before it goes to the server.
+
+**What is already portable.** Everything but the install scripts is plain YAML (`deployment/kubernetes/*`); CI builds the multi-arch image to GHCR; the trackers poll (no inbound webhook, no tunnel); Plane, the Gateway API routes and the agent gateway controller are already in-cluster components with charts.
+
+**Decisions and risks to settle first** (each of these was challenged; none is a reason not to do it):
+| # | Issue | What to do |
+|---|---|---|
+| 1 | **No authentication in front of puck.** The UI and `POST /events` are open (jobs show `unauthenticated-intake`); behind a URL anyone who can reach it can queue jobs, and the gate holds a GitHub token that can push branches. | Nothing is exposed without identity: put the Agent Gateway (JWT/OIDC, authentik is already in your Flux repo) or a VPN-only route in front of the UI; authenticate or remove `/events`. Plane too: supply your own secrets (`external_secrets.app_keys_existingSecret`, `env.requireExplicitSecrets=true`); the chart ships public example ones. |
+| 2 | **The GitHub token is owner-wide** (the catalog is what limits it to one repo). On an always-on server the blast radius is larger. | Narrow it first: a fine-grained token per repo, or a GitHub App installed on chosen repos. |
+| 3 | **Substrate is the hard part, and it has already hurt you.** It needs the feature gates `ClusterTrustBundle`, `ClusterTrustBundleProjection` and `PodCertificateRequest` plus `certificates.k8s.io/v1beta1` on the API server and every kubelet (the kind scripts set this; on a real cluster it is node configuration). In home-cluster `kagent` and `substrate` are commented out of `flux/apps/dev` ("substrate 0.0.21 broken pod identity"). | The first step on the server is a Substrate smoke test, before any app work: a dry-run job reaching `validated-dry-run`. Read `home-cluster/docs/substrate-bootstrap-requirements.md` first. Pin the Substrate version that works on kind. |
+| 4 | **Which cluster.** A new dedicated cluster (what you described) is cleaner than reusing home-cluster dev. If the agent runs on the cluster whose repo it edits, a merged PR can break the platform running the agent. | Dedicated cluster with its own path in the Flux repo. The agent only ever opens draft PRs on the repo that defines its own cluster; a human merges; the future auto-merge rung (Phase 4) is never allowed for that repo's `flux/` paths. |
+| 5 | **Config and secrets are local files today** (`catalog.json` git-ignored, `secrets/*`). | The catalog becomes a ConfigMap in the Flux repo, per environment. Secrets come from ExternalSecrets (Bitwarden, as in home-cluster) or SOPS; never plaintext in git. Keep `~/puck` the agnostic upstream and the fork personal: the fork's catalog `puck` entry points at the fork, so learned skills land there. |
+| 6 | **Images are `localhost:5001/eda-services:dev`.** | Reference the GHCR image by release tag or digest (CI already pushes it); the server may not be arm64. |
+| 7 | **Plane now holds your tickets, so you own their backups.** Linear was someone else's problem. Jobs and their logs live in Redis. | Plane on an external Postgres (CloudNativePG as in home-cluster) with backups, MinIO/uploads backed up, and a tested restore before Plane is the only copy. Decide how much job history to keep (Redis persistence). |
+| 8 | **URL, DNS, TLS.** Plane trusts only the origin in `licenseDomain`; today that is `localhost:8090`. | A real hostname, a cert-manager issuer, an HTTPS Gateway listener; the puck UI on its own host. |
+| 9 | One server is one failure domain. | Acceptable for a personal tool; add an alert when the queue stalls and when a backup is stale. |
+
+**Order of work.**
+1. Pre-flight in this repo (done or tracked here): everything merged to `main`, the docs current, the tests green, the install scripts documented.
+2. Server cluster up with the Substrate feature gates; smoke-test Substrate (decision 3).
+3. Platform by Flux: Gateway API CRDs, the Agent Gateway controller, kagent, Substrate, cert-manager, CloudNativePG, an ingress path with authentication (decisions 1, 8).
+4. puck's own manifests as a Kustomize base the Flux repo points at (the scripts in `deployment/kubernetes/` become the reference, not the mechanism): app, gate, intake, worker, Redis, the catalog ConfigMap, ExternalSecrets, the GHCR image by tag (decisions 5, 6).
+5. Plane by HelmRelease (`plane-enterprise`, free plan, own secrets, external Postgres); `bootstrap.py` run once as a Job or by hand; Plane polling on (decision 7).
+6. Authentication in front, URL working from the laptop, a real ticket end to end, then backups and a restore test.
+7. Only then move the day-to-day tickets over; keep the kind cluster for trying changes.
+
 ## Principles it follows
 - **Trust ladder.** Every PR reviewed by me, then sampled, then agent-merged for narrow classes with strong verification. Never skip a rung.
 - **Verification before autonomy.** Gate, independent reviewer, CI fix loop and evals already exist; each step up the ladder needs them to catch more, not hope.
@@ -122,13 +152,13 @@ Linear issue -> intake adapter -> queue -> router -> specialist agent -> gate ->
 | 3 | Burn-in on real tickets in my own projects (**started**: ~22 test tickets, see the improve loop) | ~20 real tickets reviewed; each repeated mistake turned into a gate or eval case; weekly sample of outputs |
 | 4 | Merge eligibility for the narrow classes | a month of sampled merges with no revert |
 | 5 | Head chef for tickets that span domains | a real ticket needed two specialists; subtask ordering and PR strategy decided from that case |
-| 6 | Always-on host (small VM or k3s) | agents work while I am away; alerting if the queue stalls |
+| 6 | Run it on a server, use it from a URL (**planned, next**; see "Phase 6" below) | the fork runs on a dedicated cluster on the standalone server, deployed by Flux; Plane and the puck UI are reached by URL from the laptop behind authentication; the laptop runs nothing; backups restore |
 
 ## Open questions
 - Which repos and companies first, and who owns the tokens for each. The current token is broader than needed (see known gaps).
 - What the chat agent that files tickets looks like, and whether a webhook (tunnel) is worth it over polling.
 - Linear free plan: 2 teams and a 250-issue cap, so archive finished issues; check the current limits on the pricing page (the page I read may be out of date). API and webhooks are included, API keys are rate limited to about 2,500 requests per hour.
-- Hosting: laptop kind cluster for now; when to move it, and what that costs.
+- Hosting: decided, see Phase 6. Open there: which cluster (new, dedicated one vs the existing home-cluster), the domain and TLS, and which identity provider fronts the UI.
 - GitHub App versus fine-grained tokens, and when.
 
 ## Sources
