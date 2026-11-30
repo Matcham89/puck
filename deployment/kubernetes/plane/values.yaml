@@ -1,0 +1,10 @@
+# Plane (self-hosted, free plan) on the local kind cluster. No license key: the chart starts on the free plan (12 seats per workspace).
+# Everything bundled (Postgres, Valkey, RabbitMQ, MinIO). No chart ingress: gateway.yaml routes it through the Agent Gateway (Gateway API). The in-cluster API service serves the worker.
+# licenseDomain is the origin Plane trusts for CSRF and CORS; it includes the local port because macOS does not let kubectl port-forward bind port 80.
+planeVersion: v4.1.2
+license:
+  licenseDomain: 'localhost:8090'
+ingress:
+  enabled: false
+env:
+  storageClass: 'standard'

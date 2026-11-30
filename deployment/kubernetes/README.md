@@ -15,6 +15,8 @@ Note: the kagent docs page I checked is the 0.10.x version; this repo pins kagen
 | Dir | Contents |
 |---|---|
 | `app/` | namespace `eda`: `redis`, `gate`, `intake`, `worker` (and `jira-sim`, a dev-only Jira stand-in), plus the target `catalog.json` |
+| `gateway/` | optional: the Kubernetes Gateway API CRDs and the Agent Gateway **controller** (GatewayClass `agentgateway`), used as ingress. Separate from `agentgateway/`, the standalone LLM gateway that holds the Anthropic key |
+| `plane/` | optional: self-hosted Plane (`plane-enterprise` chart, free plan) in namespace `plane` as a ticket tracker: `install.sh`, `gateway.yaml` (Gateway + HTTPRoutes), `bootstrap.py` (admin, workspace, project, labels, API key) |
 | `kagent/agent.yaml` | the agent: `ModelConfig`, `EgressPolicy`, `Agent` in namespace `kagent` |
 | `agent/` (repo root) | the agent's rules, cards and skills. The gate reads them from the **main branch of the catalog repo marked `"knowledge": true`** on every job (cached per commit) and puts them at the top of the task, so a merged learning PR is live on the very next run with no reload and no redeploy. If that repo is unreachable the job still runs, and a warning is logged on the job. Native kagent skills are not used: kagent pins a skill to an immutable digest and sessions pin their revision, so every merge would need a rebuild and an update, and a `git` source leaves the agent not Ready |
 
