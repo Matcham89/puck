@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.6.0](https://github.com/Matcham89/puck/compare/v0.5.3...v0.6.0) (2026-11-30)
+
+
+### Features
+
+* **gate:** discovery and discovery check, flux layout lint, rendered helm evidence, layer statement ([3b5af5b](https://github.com/Matcham89/puck/commit/3b5af5b9931d7871f98a0d40662784f44b339bf1))
+* **tracker:** self-hosted Plane next to Linear and Jira ([9114b30](https://github.com/Matcham89/puck/commit/9114b30cacecbcdd1b0d932fef0ef676e56b3959))
+* **tracker:** self-hosted Plane next to Linear and Jira, Gateway API ingress, finish() retries ([03c585d](https://github.com/Matcham89/puck/commit/03c585df060c71282fe0d76326652ca4843fa41b))
+
 ## [0.5.3](https://github.com/Matcham89/puck/compare/v0.5.2...v0.5.3) (2026-11-28)
 
 
