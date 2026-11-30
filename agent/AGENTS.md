@@ -18,6 +18,6 @@ Asked to change a Helm chart (any directory with a `Chart.yaml`) -> use the `hel
 
 Asked to change Terraform (`.tf`) -> use the `terraform-change` skill.
 
-Skills live in `skills/<name>/SKILL.md`. List the folder names, open only the one that matches.
+Skills live in `skills/<name>/SKILL.md`. List the folder names, open only the one that matches. Skills above are only the oldest routes: every skill's `description` says when it applies, so when a task matches one (including skills not named here), follow it.
 
 Tools: you may have read-only MCP docs servers (`terraform-registry`, `helm-charts`, `aws-docs`, `k8s-docs`). Call one only when a fact decides the change and you cannot see it in the repo; one or two calls, not a research session. `aws-docs` and `k8s-docs` are hosted outside the cluster: never put ticket text, secrets or internal names in a query. If a tool errors twice, follow `cards/stuck.md` and go on without it.

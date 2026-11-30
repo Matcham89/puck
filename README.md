@@ -14,7 +14,8 @@ An event-driven SRE agent: a Jira label or `POST /events` becomes a validated, d
 One fine-grained PAT (`secrets/git_token`) covers puck plus the targets, **contents and pull requests write, those repos only**. The bot opens draft PRs on `<TICKET>/<change>` branches and never merges, so learned skills reach the agent only after a human reviews them. Enable branch protection (required review, no bypass) on puck and the targets, because the token alone does not stop a merge.
 
 ```
-agent/        the bot's own knowledge: AGENTS.md, skills/, cards/   (read-only to the agent; it learns only via reviewed draft PRs)
+agent/        the bot's own knowledge: AGENTS.md, skills/, cards/   (read-only to the agent; it learns only via reviewed draft PRs; see agent/README.md)
+skill         `./skill list|new|edit|check|publish`: add or change a skill by hand with the gate's own checks
 application/  services image: intake, worker, gate, jobs/logs UI, lint, Jira / Linear / Plane adapters + simulator, unit tests
 deployment/
   kubernetes/ one dir per component, each with an install.sh: cluster/ (kind + Substrate), kagent/, agentgateway/ (LLM gateway), app/ (services + catalog); up.sh runs them all. Optional: gateway/ (Gateway API + Agent Gateway controller) and plane/ (self-hosted Plane as the ticket tracker)

@@ -62,6 +62,31 @@ def parse(issue, viewer, services):
     return {"event": {"service": repo[0], "ticket_key": key, "instruction": text, "dry_run": "dry-run" in labels, "source": {"type": "linear", "key": issue["id"], "note": note}}}
 
 
+FEEDBACK = """query($label: String!) { viewer { id }
+  issues(first: 30, orderBy: updatedAt, filter: {labels: {name: {eq: $label}}, state: {type: {nin: ["unstarted"]}}}) {
+    nodes { id comments(first: 25) { nodes { id body user { id } } } } } }"""
+SKILL = re.compile(r"^\s*/skill\b[ :]*(.*)", re.S | re.I)
+
+
+def scan_skill_comments():
+    """A comment `/skill <what it should have done>` (by the key's owner) on an issue that already ran: queue the skill feedback job and reply on the issue."""
+    import eda
+    d = gql(FEEDBACK, {"label": TRIGGER}); viewer = d["viewer"]["id"]
+    for issue in d["issues"]["nodes"]:
+        for c in issue["comments"]["nodes"]:
+            m = SKILL.match(c.get("body") or "")
+            if not m or (c.get("user") or {}).get("id") != viewer or not eda.R.set(f"linear:skill:{c['id']}", "1", nx=True, ex=30 * 86400): continue
+            comment(issue["id"], eda.skill_from_comment("linear", issue["id"], unlink(m.group(1))))
+
+
+def reply(job, text):
+    """Post a comment on the issue a job came from (no state change). 'skipped' for jobs from another tracker."""
+    src = job.get("source") or {}
+    if src.get("type") != "linear" or not os.path.exists(KEY_FILE): return "skipped"
+    try: comment(src["key"], text); return "commented"
+    except Exception as e: return f"comment failed: {str(e)[:120]}"
+
+
 def comment(issue_id, body): gql(COMMENT, {"id": issue_id, "body": body[:4000]})
 
 
@@ -89,6 +114,8 @@ def poll_once():
         eda.enqueue(job)
         try: move(iid, lambda s: s["name"] == START_STATE); comment(iid, f"Picked up as job {job['id']} on {job['service']}. I will comment here with the result.")
         except Exception as e: eda.emit(job["id"], "queued", f"picked up, but could not update the Linear issue: {str(e)[:150]}", "warn")
+    try: scan_skill_comments()
+    except Exception as e: print("linear skill-comment scan failed:", str(e)[:200], flush=True)
 
 
 def start():

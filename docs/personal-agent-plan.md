@@ -23,7 +23,7 @@ Status (2026-11-30): Phase 1 works end to end on a local kind cluster against li
 - The GitHub token covers everything the owner has; the catalog is what limits it to one repo. Narrow it before more repos are added.
 - Plane specifics: webhooks are possible without a tunnel (Plane and the intake are in the same cluster; the signature is a hex HMAC in `X-Plane-Signature`) but polling is what is built and verified. The chart ships public example secrets; supply your own (`external_secrets.app_keys_existingSecret`) before exposing it. The worker pod can lose a SIGTERM that arrives before Python installs its handler (a PID 1 quirk): two rollouts back to back left a zombie worker that kept polling.
 - Not built yet: the chat agent that files tickets, the router and domain packs (Phase 2).
-- **Next: tracker comments as the feedback trigger, then an eval case per feedback** (see "From a disappointing job to a skill").
+- **Next: an eval case per feedback, then update-vs-add matching** (see "From a disappointing job to a skill").
 
 ## The improve loop (what happens next, repeated several times)
 1. **Clean up:** delete the last batch of test tickets, close their draft PRs, delete their branches.
@@ -76,13 +76,14 @@ Taken as proposals to validate, not decisions. Scope here stays one repo (`home-
 | Spec-first planning before an auto-ticketing orchestrator (9) | Out of scope; applies when the chat agent files tickets |
 | Filesystem MCP instead of git/grep (10) | Not adopted; agrees with the review |
 
-## From a disappointing job to a skill (built, first slice)
-Built: the job page has a feedback form; `eda.feedback_job` queues a learning job on the knowledge repo with the evidence, and the usual gates turn it into a draft PR that adds or changes one skill (`docs/getting-started.md`, "Teach the agent"). First live run: feedback on the metrics-server removal (CHR-66) produced `agent/skills/remove-gitops-app/SKILL.md` (general, no repo names; it asks for every leftover reference to be cleaned and for a "what pruning will delete" statement), reviewed in three rounds, CI green. Also found while doing it: the local catalog had no `knowledge` entry, so in every earlier trial the agent ran with **no rules, cards or skills**; now connected, and the eval suite still passes 5/5.
+## From a disappointing job to a skill (built)
+Three routes into one pipeline (`docs/getting-started.md`, "Teach the agent"): a `/skill <words>` comment on the Plane or Linear ticket, the feedback form on the job page, or `./skill` by hand. The first two queue a learning job on the knowledge repo, seeded with the ticket, the agent's PR text, files, what the checks and reviewer flagged and the person's words; the result is a draft PR you review, and its link is posted back on the ticket. The rules for a skill live in one module (`application/skills.py`) used by the gate and by `./skill check`, and `agent/README.md` explains the folder.
+Proven live: feedback on the metrics-server removal gave a new `remove-gitops-app` skill (puck#26); a `/skill` comment on a Plane work item gave an update to `helm-chart-change` that covers HelmRelease value overrides and asks the agent to verify a field value exists and name the chart value path (puck#28), the queued reply and the PR link both appeared on the work item. Found on the way: the local catalog had no `knowledge` entry, so every earlier trial ran with no rules, cards or skills; two existing skills broke the gate's own rule (a ticket key each), now fixed.
 Still to build, in this order:
-1. **Trigger from the tracker**: a comment `/skill <what it should have done>` on the Plane or Linear ticket calls the same `feedback_job`, and the learning job's draft PR link is posted back on the ticket.
-2. **An eval case from the same evidence**, so the skill is proven by rerunning the disappointing ticket, not asserted.
-3. **Update-vs-add by search**: today the agent is told to list `agent/skills/` first; a deterministic match of the feedback against skill names and descriptions would hand it the likely candidate.
-4. **Skill health**: usage per skill (which skill a run followed), so unused or contradicting skills are visible, and a size budget report before the 60 000-character knowledge cap bites.
+1. **An eval case from the same evidence**, so a skill is proven by rerunning the ticket that disappointed, not asserted.
+2. **Update-vs-add by search**: today the agent is told to list `agent/skills/` first (it chose well twice); a deterministic match of the feedback against skill names and descriptions would hand it the likely candidate.
+3. **Skill health**: which skill a run followed, so unused or contradicting skills are visible, and a size report before the 60 000-character cap bites.
+4. **Jira** has no comment trigger (webhook based); the form and `./skill` work for it.
 
 ## Principles it follows
 - **Trust ladder.** Every PR reviewed by me, then sampled, then agent-merged for narrow classes with strong verification. Never skip a rung.

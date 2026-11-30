@@ -18,7 +18,7 @@ def run(files, extra=None):
 good = "# Title\nWhen X happens, do Y.\nBecause Z failed.\n"
 check(run({"agent/cards/a.md": good}) == [], "a short general card passes")
 check(any("at most 15" in e for e in run({"agent/cards/a.md": "# T\n" + "line\n" * 20})), "a card over 15 lines is refused")
-check(run({"agent/skills/s/SKILL.md": "---\nname: s\n---\n" + "step\n" * 30}) == [], "a skill under 40 lines is fine")
+check(run({"agent/skills/s/SKILL.md": "---\nname: s\ndescription: Use when a thing needs doing.\n---\n" + "step\n" * 30}) == [], "a skill under 40 lines is fine")
 check(any("at most 40" in e for e in run({"agent/skills/s/SKILL.md": "step\n" * 50})), "a skill over 40 lines is refused")
 check(any("8000" in e for e in run({"agent/skills/s/SKILL.md": "x" * 9000 + "\n"})), "a skill over 8000 characters is refused")
 check(any("'SRE-9001'" in e for e in run({"agent/cards/a.md": "# T\nSeen on SRE-9001.\n"})), "a ticket key is refused")
@@ -28,4 +28,6 @@ check(run({"agent/cards/a.md": "# T\nSee acme-org/web-charts.\n"}) != [], "a tar
 check(run({"agent/cards/a.md": "# T\nThe puck repo keeps cards here.\n"}) == [], "the knowledge repo's own name is fine")
 check(run({"agent/cards/a.md": "# T\nUse a helm-charts style layout.\n"}) == [], "a similar word that is not a catalog name is fine")
 check(any("consolidate" in e for e in run({"agent/cards/a.md": good}, {"agent/skills/big/SKILL.md": "x" * 50000})), "the whole agent/ knowledge over 80% of the cap refuses more")
+check(any("frontmatter" in e for e in run({"agent/skills/s/SKILL.md": "step\n" * 5})), "a skill without frontmatter is refused (the gate used to let it through)")
+check(any("must equal the folder" in e for e in run({"agent/skills/s/SKILL.md": "---\nname: t\ndescription: Use when x.\n---\nstep\n"})), "a skill whose name differs from its folder is refused")
 sys.exit(0 if ok else 1)

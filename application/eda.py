@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """event-driven-ai services in one file: intake (service catalog + queue), gate (validator + publisher), worker (see worker.py)."""
-import lint, base64, glob, hashlib, io, json, os, re, shutil, subprocess, sys, tarfile, tempfile, time, urllib.error, urllib.parse, urllib.request, uuid
+import lint, skills, base64, glob, hashlib, io, json, os, re, shutil, subprocess, sys, tarfile, tempfile, time, urllib.error, urllib.parse, urllib.request, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import redis
 
@@ -87,6 +87,15 @@ def feedback_job(jid, text):
     j = canonical_job({"service": key, "instruction": ev[:3990]}); j["source"] = {"type": "learning", "from": jid, "note": "human feedback"}
     enqueue(j); R.hset(f"job:{jid}", "feedback_job", j["id"]); emit(jid, "done", f"feedback queued as job {j['id']} on {key}: a draft PR that changes or adds a skill, for you to review")
     return j["id"]
+
+def skill_from_comment(stype, key, text):
+    """A person commented `/skill <what it should have done>` on a ticket: queue the feedback job for the latest job that came from that ticket (tracker type + source key).
+    Returns the reply to post back on the ticket."""
+    jid = next((j for j in R.zrevrange("jobs:all", 0, 299) if (lambda s: s.get("type") == stype and s.get("key") == key)(json.loads(R.hget(f"job:{j}", "job") or "{}").get("source") or {})), None)
+    if not jid: return "I have no finished job for this ticket to learn from."
+    try: lj = feedback_job(jid, text)
+    except ValueError as e: return f"I could not queue a skill change: {e}"
+    return f"Skill change queued (job {lj}). I will post the draft PR here when it is ready; merge it and the next run uses it."
 
 def list_jobs(n=50):
     return [v for v in (job_view(j) for j in R.zrevrange("jobs:all", 0, n - 1)) if v]
@@ -318,7 +327,7 @@ def brief(job):
                        + (f"\nNot found anywhere in the repo: {', '.join(missing[:8])}. If the ticket's subject is one of these, it may not exist here: ask instead of inventing it." if missing else ""))
         return "\n\n".join(out)
 
-KNOWLEDGE_CAP, FILE_CAP = 60000, 8000
+from skills import KNOWLEDGE_CAP, FILE_CAP      # the limits live in skills.py, shared with the ./skill command
 
 def knowledge():
     """The agent's rules, cards and skills (agent/AGENTS.md, agent/cards/*.md, agent/skills/*/SKILL.md) from the repo the catalog marks
@@ -343,24 +352,11 @@ def knowledge():
     os.makedirs(os.path.dirname(cache), exist_ok=True); open(cache, "w").write(text)
     return text
 
-LESSON_ID = re.compile(r"\b[A-Z][A-Z0-9]+-\d+\b|\b[a-f0-9]{12}\b")     # ticket keys and job ids: one run's story, not a lesson
 def lesson_check(job, root, changed):
-    """Deterministic limits for a self-learning job (it may only write skills and cards). A lesson is general, short and bounded:
-    no ticket keys, job ids or other target repos by name; cards at most 15 lines, skills 40 lines and 8000 chars (what the gate loads);
-    and the whole agent/ knowledge stays under 80% of what the gate can load, so lessons never silently push a skill past the cut."""
-    errs = []
+    """Deterministic limits for a self-learning or feedback job (it may only write skills and cards): the shared rules in skills.check, plus the target repo names from this catalog."""
     own = next((k for k, v in CATALOG.items() if v.get("knowledge")), None)
     names = {n for k, v in CATALOG.items() if k != own for n in (k, v["repo"])}
-    for f in changed:
-        text = open(f"{root}/{f}", errors="replace").read(); n = len(text.splitlines())
-        card = f.startswith("agent/cards/"); limit = 15 if card else 40
-        if n > limit: errs.append(f"[lesson] {f}: {n} lines; a {'card' if card else 'skill'} is at most {limit}. Say it shorter, or split the idea.")
-        if not card and len(text) > 8000: errs.append(f"[lesson] {f}: {len(text)} characters; the gate cuts a skill at 8000.")
-        if m := LESSON_ID.search(text): errs.append(f"[lesson] {f}: mentions {m.group()!r}; a lesson is general, with no ticket key or job id.")
-        for name in sorted(names):
-            if re.search(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])", text, re.I): errs.append(f"[lesson] {f}: names the target repo {name!r}; a lesson must help on other repos too."); break
-    total = sum(len(open(p, errors="replace").read()) for p in glob.glob(f"{root}/agent/**/*", recursive=True) if os.path.isfile(p))
-    if total > KNOWLEDGE_CAP * 0.8: errs.append(f"[lesson] agent/ holds {total} characters, over 80% of the {KNOWLEDGE_CAP} the gate loads: consolidate existing cards and skills before adding more.")
+    errs, _ = skills.check(root, changed, names)
     return errs
 
 def submit(job, data):
