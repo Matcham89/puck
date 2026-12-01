@@ -81,9 +81,9 @@ sh setup.sh        # prompts for the repos and tokens, writes deployment/kuberne
 
 ### 3. Bring it up (local kind)
 ```sh
-sh deployment/kubernetes/up.sh      # kind + Agent Substrate + kagent + gateway + services; safe to rerun
+sh deployment/kubernetes/up.sh      # kind + Substrate, image/secrets, then Flux installs kagent, gateway, services; needs GITHUB_TOKEN; safe to rerun
 ```
-Rebuild and redeploy after a code or catalog change: `sh deployment/kubernetes/app/install.sh`.
+Rebuild and redeploy after a code or catalog change (manifest changes go through git and Flux instead): `sh deployment/kubernetes/app/install.sh`.
 
 ### 4. Send a change request (dry run: validates, pushes nothing)
 ```sh
@@ -103,13 +103,12 @@ Put a Linear personal API key in `secrets/linear_api_key` and run `app/install.s
 ### 7. Plane (optional, self-hosted, polling; the tracker that never leaves your machine)
 Plane runs in the same kind cluster, so tickets, comments and the workflow stay local; only the Anthropic and GitHub calls leave. Linear and Jira are unchanged and can run at the same time (a job writes back to the tracker it came from).
 ```
-sh deployment/kubernetes/gateway/install.sh        # Gateway API CRDs + Agent Gateway controller (once)
-sh deployment/kubernetes/plane/install.sh          # Plane on the free plan; heavy: Postgres, Valkey, RabbitMQ, MinIO + web/api/workers
+flux --context kind-event-driven-ai get kustomizations   # Flux installs the Gateway API CRDs, the controller and Plane (heavy: Postgres, Valkey, RabbitMQ, MinIO); wait for `plane` to be Ready
 python3 deployment/kubernetes/plane/bootstrap.py   # admin, workspace `personal`, project AGT, labels, `In Review` state, API key -> secrets/plane_api_key
 sh deployment/kubernetes/app/install.sh            # mounts the key into the worker: Plane polling starts when the plane-api secret exists
 kubectl --context kind-event-driven-ai -n plane port-forward svc/plane 8090:80     # then open http://localhost:8090/
 ```
-Log in as `admin@plane.local` with the password in `secrets/plane_admin_password`. The UI is on port 8090, not 80, because macOS will not let `kubectl port-forward` bind port 80; Plane trusts only the origin in `deployment/kubernetes/plane/values.yaml` (`licenseDomain`), so change both together.
+Log in as `admin@plane.local` with the password in `secrets/plane_admin_password`. The UI is on port 8090, not 80, because macOS will not let `kubectl port-forward` bind port 80; Plane trusts only the origin in `deployment/flux/plane/release.yaml` (`licenseDomain`), so change both together.
 Rules are the Linear ones: the worker polls every 60 s (`PLANE_POLL`) every project in the workspace (`PLANE_WORKSPACE`, default `personal`) for work items in an *unstarted* state group (Todo) that carry the label `agent` (`PLANE_LABEL`), were **created by the API key's owner**, and carry exactly one `repo:<service>` label naming a catalog entry (`dry-run` for a dry run). Labels are per project, so create them in every project you use (bootstrap does it for AGT). A picked-up item moves to `In Progress` and is commented; a finished one gets the outcome as a comment and moves to `In Review` after a PR (the state must exist, bootstrap creates it) or to `Backlog` when it failed, made no change or was a dry run. Rich text is converted from HTML to plain text (autolinks restored) before the agent sees it. Add `helm-values` and `flux` to a Flux repo's `lint` list in the catalog.
 Notes: the Plane API is v2 (`X-Api-Key`, `/api/v2/workspaces/<slug>/projects/<id>/work-items/`); the chart ships public example secrets (`SECRET_KEY` and friends), fine for a laptop, not for anything reachable from outside; the free plan allows 12 seats per workspace.
 

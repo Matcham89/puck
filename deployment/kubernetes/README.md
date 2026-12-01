@@ -6,7 +6,7 @@ This covers **puck's own services only**. The platform underneath is installed f
 |---|---|---|
 | kagent (agent runtime) | [kagent installation docs](https://kagent.dev/docs/kagent/introduction/installation) | `kagent/values.yaml` (our Helm values) |
 | Agent Substrate (gVisor sandbox + egress) | the Agent Substrate section of the kagent installation docs | nothing |
-| Agent Gateway (holds the Anthropic key) | its Helm chart, pinned in `agentgateway/install.sh` | `agentgateway/values.yaml`, `agentgateway/netpol.yaml` |
+| Agent Gateway (holds the Anthropic key) | its Helm chart, pinned in `deployment/flux/platform/agentgateway.yaml` | the values (inline there), `agentgateway/netpol.yaml` |
 
 Note: the kagent docs page I checked is the 0.10.x version; this repo pins kagent 1.0.1 (`cluster/install.sh`). Confirm commands against the 1.0 docs.
 
@@ -15,8 +15,7 @@ Note: the kagent docs page I checked is the 0.10.x version; this repo pins kagen
 | Dir | Contents |
 |---|---|
 | `app/` | namespace `eda`: `redis`, `gate`, `intake`, `worker` (and `jira-sim`, a dev-only Jira stand-in), plus the target `catalog.json` |
-| `gateway/` | optional: the Kubernetes Gateway API CRDs and the Agent Gateway **controller** (GatewayClass `agentgateway`), used as ingress. Separate from `agentgateway/`, the standalone LLM gateway that holds the Anthropic key |
-| `plane/` | optional: self-hosted Plane (`plane-enterprise` chart, free plan) in namespace `plane` as a ticket tracker: `install.sh`, `gateway.yaml` (Gateway + HTTPRoutes), `bootstrap.py` (admin, workspace, project, labels, API key) |
+| `plane/` | optional: Plane's `gateway.yaml` (Gateway + HTTPRoutes) and `bootstrap.py` (first-run admin, workspace, project, labels, API key). The chart and Gateway API controller are in `deployment/flux/plane` and `deployment/flux/ingress` |
 | `kagent/agent.yaml` | the agent: `ModelConfig`, `EgressPolicy`, `Agent` in namespace `kagent` |
 | `agent/` (repo root) | the agent's rules, cards and skills. The gate reads them from the **main branch of the catalog repo marked `"knowledge": true`** on every job (cached per commit) and puts them at the top of the task, so a merged learning PR is live on the very next run with no reload and no redeploy. If that repo is unreachable the job still runs, and a warning is logged on the job. Native kagent skills are not used: kagent pins a skill to an immutable digest and sessions pin their revision, so every merge would need a rebuild and an update, and a `git` source leaves the agent not Ready |
 
@@ -40,12 +39,22 @@ Each step needs the one before it to be ready.
 
 Security invariants to keep in any environment: the agent has no tokens; only the gate holds the git token; only the worker can publish; the agent's egress is the gateway and the gate; PRs are drafts and humans merge.
 
-## Local kind (this repo's scripts)
-`up.sh` runs, in order: `cluster/` (kind + Substrate), `kagent/install.sh`, `agentgateway/install.sh`, `app/install.sh`, `kagent/agent.sh`. Each is idempotent, so rerun one to update just that part. They deploy a **local kind cluster only**: the image is built and pushed to `localhost:5001`. `app/catalog.json` is yours and git-ignored (`sh setup.sh` writes it). `down.sh` removes the cluster; `job-cost.sh <job-id>` reports a job's LLM cost.
+## Local kind, deployed by Flux
+Flux (`deployment/flux`) installs and reconciles everything except what must not be in git or cannot be:
 
-## Scaled deployment (Flux or Argo CD)
-Not provided or tested here. The criteria above map onto it directly:
-- **Ordering:** Flux `Kustomization.dependsOn`, or Argo CD sync waves, in the order of the list above (platform, namespace and secrets, catalog, workloads, agent).
+| Layer | Flux Kustomization | Contents |
+|---|---|---|
+| `platform` | `deployment/flux/platform` | namespaces, kagent (CRDs + chart, values inline), Agent Gateway (standalone chart, values inline), its NetworkPolicy |
+| `app` | `deployment/kubernetes/app` | namespace `eda`: redis, gate, intake, worker, jira-sim (`dependsOn` platform) |
+| `ingress`, `plane` (optional) | `deployment/flux/ingress`, `deployment/flux/plane` | Gateway API CRDs (standard, v1.6.0), the Agent Gateway **controller** (GatewayClass `agentgateway`, separate from the LLM gateway above), then Plane (`plane-enterprise`, free plan) with its Gateway and routes |
+| `agent` | `deployment/kubernetes/kagent` | MCP servers, ModelConfig, EgressPolicy, `sre-agent`, `reviewer-agent` (`dependsOn` platform and app) |
+
+Not in Flux: the kind cluster and Agent Substrate (`cluster/install.sh`), and `app/install.sh`, which builds the image and creates every Secret and the catalog ConfigMap from `./secrets` (git-ignored). `up.sh` runs `cluster/install.sh`, `app/install.sh`, then `deployment/flux/bootstrap.sh` (needs `GITHUB_TOKEN`; `BRANCH`, default `main`, must already contain `deployment/flux`).
+
+Change something by committing to that branch. Rebuild the image or change the catalog by rerunning `app/install.sh` (the `:dev` tag is invisible to Flux, so the script restarts the services). Watch it with `flux --context kind-event-driven-ai get kustomizations --watch`. `down.sh` removes the cluster; `job-cost.sh <job-id>` reports a job's LLM cost.
+
+## Other environments
+Reuse the same Kustomizations on another cluster with its own `clusters/<name>/` directory, and change:
 - **Images:** reference the CI-built image (`ghcr.io/<owner>/<repo>`) by version tag or digest, never `:dev`.
 - **Secrets:** from an external secret store or sealed secrets, never plaintext in git.
 - **Catalog:** the ConfigMap, kept per environment.

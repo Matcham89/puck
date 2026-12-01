@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""First-run setup of a fresh self-hosted Plane, repeatable and safe to rerun. Run after install.sh:
+"""First-run setup of a fresh self-hosted Plane, repeatable and safe to rerun. Run once Flux has reconciled the plane Kustomization (flux get kustomizations):
   python3 deployment/kubernetes/plane/bootstrap.py
 Creates (each only if missing): the instance admin, a workspace, a project with the trigger labels (`agent`, `repo:<service>` for every catalog service, `dry-run`) and an
 `In Review` state, and an API key written to secrets/plane_api_key (never printed). The admin password is generated into secrets/plane_admin_password.
@@ -59,7 +59,7 @@ def main():
         for _ in range(30):
             try: urllib.request.urlopen(B + "/api/instances/", timeout=3); break
             except Exception: time.sleep(1)
-        else: sys.exit("the Plane API did not answer on the port-forward; is `deployment/kubernetes/plane/install.sh` finished?")
+        else: sys.exit("the Plane API did not answer on the port-forward; has Flux finished the plane Kustomization?")
         if not os.path.exists(PW_FILE): private_write(PW_FILE, secrets.token_urlsafe(18))
         pw = open(PW_FILE).read()
         setup = web("/api/instances/")[1]

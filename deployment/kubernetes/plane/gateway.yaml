@@ -1,4 +1,4 @@
-# Plane behind the Agent Gateway (Gateway API), replacing the chart's ingress. Needs deployment/kubernetes/gateway/install.sh first.
+# Plane behind the Agent Gateway (Gateway API), replacing the chart's ingress. Applied by Flux (deployment/flux/plane) after the ingress layer.
 # Plane trusts the origin http://localhost:8090 (values.yaml licenseDomain), so reach it at http://localhost:8090/ with:
 #   kubectl --context kind-event-driven-ai -n plane port-forward svc/plane 8090:80
 apiVersion: gateway.networking.k8s.io/v1

@@ -1,0 +1,45 @@
+# Same releases the kagent CLI installed (release names kagent-crds and kagent), so Flux adopts the running ones as an upgrade.
+# Agent Substrate (ate-system) is not here: it comes with the kind cluster (cluster/install.sh).
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata: {name: kagent, namespace: flux-system}
+spec: {type: oci, interval: 1h, url: "oci://ghcr.io/kagent-dev/kagent/helm"}
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata: {name: kagent-crds, namespace: flux-system}
+spec:
+  interval: 1h
+  releaseName: kagent-crds
+  targetNamespace: kagent
+  chart: {spec: {chart: kagent-crds, version: 1.0.1, sourceRef: {kind: HelmRepository, name: kagent}}}
+  install: {crds: CreateReplace}
+  upgrade: {crds: CreateReplace}
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata: {name: kagent, namespace: flux-system}
+spec:
+  dependsOn: [{name: kagent-crds}]
+  interval: 1h
+  timeout: 20m
+  releaseName: kagent
+  targetNamespace: kagent
+  chart: {spec: {chart: kagent, version: 1.0.1, sourceRef: {kind: HelmRepository, name: kagent}}}
+  values:
+    config:
+      server: {grpcReflection: true}
+      substrate:
+        apiEndpoint: dns:///api.ate-system.svc:443
+        routerUrl: https://atenet-router.ate-system.svc:443
+    controller: {substrateClientCertificate: {enabled: true}}
+    database: {postgres: {clientCertificate: {enabled: true}}}
+    harnesses: {enabled: true}
+    providers:
+      default: anthropic
+      anthropic: {apiKey: placeholder-gateway-holds-the-real-key}   # the gateway holds the real key
+    substrateWorkerPool:
+      create: true
+      replicas: 4             # one worker runs one actor at a time: with 1, only one ticket's agent runs while the rest wait
+      workerImage: ghcr.io/kagent-dev/substrate/ateworker-gvisor:v1.0.0
+    ui: {replicas: 1}
