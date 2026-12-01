@@ -5,7 +5,7 @@ This covers **puck's own services only**. The platform underneath is installed f
 | Platform piece | Install from | What puck supplies |
 |---|---|---|
 | kagent (agent runtime) | [kagent installation docs](https://kagent.dev/docs/kagent/introduction/installation) | `kagent/values.yaml` (our Helm values) |
-| Agent Substrate (gVisor sandbox + egress) | the Agent Substrate section of the kagent installation docs | nothing |
+| Agent Substrate (gVisor sandbox + egress) | the Agent Substrate section of the kagent installation docs. **kagent only works with kagent's fork (`kagent-dev/substrate`, charts and images under `ghcr.io/kagent-dev/substrate`), not upstream `agent-substrate/substrate`** | nothing |
 | Agent Gateway (holds the Anthropic key) | its Helm chart, pinned in `deployment/flux/platform/agentgateway.yaml` | the values (inline there), `agentgateway/netpol.yaml` |
 
 Note: the kagent docs page I checked is the 0.10.x version; this repo pins kagent 1.0.1 (`cluster/install.sh`). Confirm commands against the 1.0 docs.
