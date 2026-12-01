@@ -1,0 +1,44 @@
+# Optional layers, only needed for Plane (the ticket tracker) behind the Agent Gateway controller. Independent of platform/app/agent.
+# ingress: Gateway API CRDs (standard channel, same version as home-cluster) then the Agent Gateway CONTROLLER (GatewayClass `agentgateway`).
+# This is separate from the standalone LLM gateway in platform/, which holds the Anthropic key and is not used for ingress.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata: {name: gateway-api, namespace: flux-system}
+spec:
+  interval: 1h
+  url: https://github.com/kubernetes-sigs/gateway-api
+  ref: {tag: v1.6.0}
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: gateway-api-crds, namespace: flux-system}
+spec:
+  interval: 1h
+  path: ./config/crd/standard
+  prune: false             # pruning would delete the CRDs, and every Gateway and route with them
+  wait: true
+  sourceRef: {kind: GitRepository, name: gateway-api}
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: ingress, namespace: flux-system}
+spec:
+  dependsOn: [{name: gateway-api-crds}]
+  interval: 10m
+  path: ./deployment/flux/ingress
+  prune: true
+  wait: true
+  timeout: 10m
+  sourceRef: {kind: GitRepository, name: flux-system}
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata: {name: plane, namespace: flux-system}
+spec:
+  dependsOn: [{name: ingress}]
+  interval: 10m
+  path: ./deployment/flux/plane
+  prune: true
+  wait: true
+  timeout: 20m             # Postgres, Valkey, RabbitMQ, MinIO and the Plane services; the first start is slow
+  sourceRef: {kind: GitRepository, name: flux-system}

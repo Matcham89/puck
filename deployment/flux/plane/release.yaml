@@ -1,0 +1,27 @@
+# Plane (self-hosted, free plan) as a ticket tracker next to Linear and Jira (application/plane.py). Heavy: Postgres, Valkey, RabbitMQ, MinIO plus the web, api and worker services.
+# Same release as plane/install.sh created (plane-app in namespace plane). First-run setup (admin, workspace, project, API key) is still plane/bootstrap.py.
+apiVersion: v1
+kind: Namespace
+metadata: {name: plane}
+---
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata: {name: plane, namespace: flux-system}
+spec: {interval: 1h, url: "https://helm.plane.so/"}
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata: {name: plane-app, namespace: flux-system}
+spec:
+  interval: 1h
+  timeout: 15m
+  releaseName: plane-app
+  targetNamespace: plane
+  chart: {spec: {chart: plane-enterprise, version: 3.13.9, sourceRef: {kind: HelmRepository, name: plane}}}
+  values:
+    # No license key: the chart starts on the free plan (12 seats per workspace). Everything bundled. No chart ingress: gateway.yaml routes it.
+    # licenseDomain is the origin Plane trusts for CSRF and CORS; it includes the local port because macOS does not let kubectl port-forward bind port 80.
+    planeVersion: v4.1.2
+    license: {licenseDomain: 'localhost:8090'}
+    ingress: {enabled: false}
+    env: {storageClass: 'standard'}
