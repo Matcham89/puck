@@ -30,7 +30,7 @@ All scripts run from the repo root. Runtime state is git-ignored: `secrets/`, `v
 
 New here? Read [docs/getting-started.md](docs/getting-started.md).
 
-Today this deploys to a **local kind cluster** (`sh deployment/kubernetes/up.sh`). Running it on a dedicated server behind a URL, deployed by Flux, is planned and not yet supported: the risks and the order of work are in [docs/personal-agent-plan.md](docs/personal-agent-plan.md) (Phase 6). Do not expose the UI or `/events` before authentication is in front of it.
+Today this deploys to a **local kind cluster** (`sh deployment/kubernetes/up.sh`). Running it on a dedicated server behind a URL, deployed by Flux, is planned and not yet supported: the risks and the order of work are in [docs/personal-agent-plan.md](docs/personal-agent-plan.md) (Phase 6). The UI and `/events` have no authentication by design for now (LAN only, decided); put authentication in front before anything beyond the LAN can reach them.
 
 ## Quick start
 ```sh

@@ -93,27 +93,35 @@ Goal: fork puck, run it on a dedicated Kubernetes cluster on the standalone serv
 
 **What is already portable.** Everything but the install scripts is plain YAML (`deployment/kubernetes/*`); CI builds the multi-arch image to GHCR; the trackers poll (no inbound webhook, no tunnel); Plane, the Gateway API routes and the agent gateway controller are already in-cluster components with charts.
 
-**Decisions and risks to settle first** (each of these was challenged; none is a reason not to do it):
+**Decided (2026-12-01).** These were raised as risks and the owner made the call; they are recorded so nobody reopens them by accident.
+| # | Topic | Decision | Revisit when |
+|---|---|---|---|
+| 1 | Authentication | **LAN only**, no auth in front of the puck UI or `POST /events` for now. The aim is to build trust in the agent, and the only people on the network are the owner's. | the UI is reachable from outside the LAN, or anyone else can reach it. Then: Agent Gateway JWT/OIDC (authentik) or VPN, and authenticate or remove `/events`. |
+| 2 | Plane secrets | Plane's public example secrets are acceptable on the LAN. | same as 1 (`external_secrets.app_keys_existingSecret`, `env.requireExplicitSecrets=true`). |
+| 3 | Substrate | Fine on a real cluster: it only needs enabling. Substrate is GA now and behaves very differently from the early versions that caused trouble in home-cluster; the old "disabled" comments there do not apply. | Enabling means the feature gates `ClusterTrustBundle`, `ClusterTrustBundleProjection`, `PodCertificateRequest` and `certificates.k8s.io/v1beta1` on the API server and kubelets (Talos machine config, or kind config), unless the server's Kubernetes version already has them on. A dry-run job reaching `validated-dry-run` stays the first milestone: it is cheap and proves the enablement. |
+| 4 | GitHub token | Owner-wide, accepted: changes come in from everywhere and the catalog limits what the agent may touch. | the agent gets repos you would not want it to push branches to. Then a per-repo token or a GitHub App. |
+| 5 | Which cluster | **A new, dedicated cluster** on the standalone server, with its own path in the Flux repo. The agent only ever opens draft PRs on the repo that defines its own cluster; a human merges; the future auto-merge rung (Phase 4) is never allowed for that repo's `flux/` paths. | n/a |
+| 6 | Backups | **Not needed.** The tool does what the owner does today (tell an AI to fix something); tickets and job history are working notes, not records, and are cheap to recreate. A lost server means redeploying from git. | tickets start to hold information that exists nowhere else. |
+
+**Still to do before it runs on the server** (engineering, not decisions):
 | # | Issue | What to do |
 |---|---|---|
-| 1 | **No authentication in front of puck.** The UI and `POST /events` are open (jobs show `unauthenticated-intake`); behind a URL anyone who can reach it can queue jobs, and the gate holds a GitHub token that can push branches. | Nothing is exposed without identity: put the Agent Gateway (JWT/OIDC, authentik is already in your Flux repo) or a VPN-only route in front of the UI; authenticate or remove `/events`. Plane too: supply your own secrets (`external_secrets.app_keys_existingSecret`, `env.requireExplicitSecrets=true`); the chart ships public example ones. |
-| 2 | **The GitHub token is owner-wide** (the catalog is what limits it to one repo). On an always-on server the blast radius is larger. | Narrow it first: a fine-grained token per repo, or a GitHub App installed on chosen repos. |
-| 3 | **Substrate is the hard part, and it has already hurt you.** It needs the feature gates `ClusterTrustBundle`, `ClusterTrustBundleProjection` and `PodCertificateRequest` plus `certificates.k8s.io/v1beta1` on the API server and every kubelet (the kind scripts set this; on a real cluster it is node configuration). In home-cluster `kagent` and `substrate` are commented out of `flux/apps/dev` ("substrate 0.0.21 broken pod identity"). | The first step on the server is a Substrate smoke test, before any app work: a dry-run job reaching `validated-dry-run`. Read `home-cluster/docs/substrate-bootstrap-requirements.md` first. Pin the Substrate version that works on kind. |
-| 4 | **Which cluster.** A new dedicated cluster (what you described) is cleaner than reusing home-cluster dev. If the agent runs on the cluster whose repo it edits, a merged PR can break the platform running the agent. | Dedicated cluster with its own path in the Flux repo. The agent only ever opens draft PRs on the repo that defines its own cluster; a human merges; the future auto-merge rung (Phase 4) is never allowed for that repo's `flux/` paths. |
-| 5 | **Config and secrets are local files today** (`catalog.json` git-ignored, `secrets/*`). | The catalog becomes a ConfigMap in the Flux repo, per environment. Secrets come from ExternalSecrets (Bitwarden, as in home-cluster) or SOPS; never plaintext in git. Keep `~/puck` the agnostic upstream and the fork personal: the fork's catalog `puck` entry points at the fork, so learned skills land there. |
-| 6 | **Images are `localhost:5001/eda-services:dev`.** | Reference the GHCR image by release tag or digest (CI already pushes it); the server may not be arm64. |
-| 7 | **Plane now holds your tickets, so you own their backups.** Linear was someone else's problem. Jobs and their logs live in Redis. | Plane on an external Postgres (CloudNativePG as in home-cluster) with backups, MinIO/uploads backed up, and a tested restore before Plane is the only copy. Decide how much job history to keep (Redis persistence). |
-| 8 | **URL, DNS, TLS.** Plane trusts only the origin in `licenseDomain`; today that is `localhost:8090`. | A real hostname, a cert-manager issuer, an HTTPS Gateway listener; the puck UI on its own host. |
-| 9 | One server is one failure domain. | Acceptable for a personal tool; add an alert when the queue stalls and when a backup is stale. |
+| a | **Config and secrets are local files today** (`catalog.json` git-ignored, `secrets/*`). | The catalog becomes a ConfigMap in the Flux repo, per environment. Secrets come from ExternalSecrets (Bitwarden, as in home-cluster) or SOPS; never plaintext in git. Keep `~/puck` the agnostic upstream and the fork personal: the fork's catalog `puck` entry points at the fork, so learned skills land there. |
+| b | **Images are `localhost:5001/eda-services:dev`.** | Reference the GHCR image by release tag or digest (CI already pushes it multi-arch). |
+| c | **Install is shell scripts.** | Kustomize base for puck's own manifests; HelmReleases for the platform (Gateway API CRDs, Agent Gateway controller, kagent, Substrate) and Plane (`plane-enterprise`, free plan). The scripts stay as the reference and the kind dev loop. |
+| d | **URL, DNS, TLS on the LAN.** Plane trusts only the origin in `licenseDomain` (today `localhost:8090`). | A LAN hostname (MetalLB address plus DNS or a hosts entry), a cert-manager issuer if HTTPS is wanted, a Gateway listener; the puck UI on its own host. Change the Plane origin and the gateway together. |
+| e | **Bootstrap of Plane** (`bootstrap.py`: admin, workspace, project, labels, API key) is a one-off script. | Run once by hand against the server, or turn it into a Job; the key becomes a secret. |
+| f | **Job history lives in Redis.** | Decide whether to keep it across restarts (a PVC) or accept losing it (decision 6 says it is acceptable). |
+| g | One server is one failure domain. | Acceptable; add an alert when the queue stalls. |
 
 **Order of work.**
 1. Pre-flight in this repo (done or tracked here): everything merged to `main`, the docs current, the tests green, the install scripts documented.
-2. Server cluster up with the Substrate feature gates; smoke-test Substrate (decision 3).
-3. Platform by Flux: Gateway API CRDs, the Agent Gateway controller, kagent, Substrate, cert-manager, CloudNativePG, an ingress path with authentication (decisions 1, 8).
-4. puck's own manifests as a Kustomize base the Flux repo points at (the scripts in `deployment/kubernetes/` become the reference, not the mechanism): app, gate, intake, worker, Redis, the catalog ConfigMap, ExternalSecrets, the GHCR image by tag (decisions 5, 6).
-5. Plane by HelmRelease (`plane-enterprise`, free plan, own secrets, external Postgres); `bootstrap.py` run once as a Job or by hand; Plane polling on (decision 7).
-6. Authentication in front, URL working from the laptop, a real ticket end to end, then backups and a restore test.
-7. Only then move the day-to-day tickets over; keep the kind cluster for trying changes.
+2. Server cluster up (Talos or kind-style config) with the Substrate gates enabled; smoke-test Substrate (decision 3).
+3. Platform by Flux: Gateway API CRDs, the Agent Gateway controller, kagent, Substrate, and cert-manager if HTTPS is wanted; a Gateway listener on the LAN (items c, d).
+4. puck's own manifests as a Kustomize base the Flux repo points at (the scripts in `deployment/kubernetes/` become the reference, not the mechanism): app, gate, intake, worker, Redis, the catalog ConfigMap, ExternalSecrets, the GHCR image by tag (items a, b, c).
+5. Plane by HelmRelease (`plane-enterprise`, free plan, bundled Postgres is fine under decision 6); `bootstrap.py` run once (item e); Plane polling on.
+6. The URL working from the laptop over the LAN, then a real ticket end to end.
+7. Then move the day-to-day tickets over; keep the kind cluster for trying changes.
 
 ## Principles it follows
 - **Trust ladder.** Every PR reviewed by me, then sampled, then agent-merged for narrow classes with strong verification. Never skip a rung.
