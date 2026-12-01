@@ -1,5 +1,5 @@
 # Same releases the kagent CLI installed (release names kagent-crds and kagent), so Flux adopts the running ones as an upgrade.
-# Agent Substrate (ate-system) is not here: it comes with the kind cluster (cluster/install.sh).
+# Agent Substrate (ate-system) and the first kagent install are NOT here: kagent/install.sh runs the CLI, which generates Substrate's prerequisites.
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: HelmRepository
 metadata: {name: kagent, namespace: flux-system}
@@ -12,6 +12,7 @@ spec:
   interval: 1h
   releaseName: kagent-crds
   targetNamespace: kagent
+  storageNamespace: kagent   # where the kagent CLI stored the release, so Flux adopts it instead of reinstalling
   chart: {spec: {chart: kagent-crds, version: 1.0.1, sourceRef: {kind: HelmRepository, name: kagent}}}
   install: {crds: CreateReplace}
   upgrade: {crds: CreateReplace}
@@ -25,6 +26,7 @@ spec:
   timeout: 20m
   releaseName: kagent
   targetNamespace: kagent
+  storageNamespace: kagent
   chart: {spec: {chart: kagent, version: 1.0.1, sourceRef: {kind: HelmRepository, name: kagent}}}
   values:
     config:
