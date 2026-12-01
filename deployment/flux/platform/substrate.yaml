@@ -1,4 +1,5 @@
-# Agent Substrate (gVisor sandbox + egress), the same four releases the kagent CLI installed. To upgrade, change the chart versions here
+# Agent Substrate (gVisor sandbox + egress), the same four releases the kagent CLI installed. kagent only works with kagent's FORK of Substrate:
+# these charts and their images are ghcr.io/kagent-dev/substrate/*, never the upstream agent-substrate project. To upgrade, change the chart versions here
 # (keep them equal, and in step with kagent in kagent.yaml). Values are what the CLI generated, read back with `helm get values`.
 # NOT in git: the key material the CLI generated once at first install (actor-id CA and JWT pools, podcert CAs, egress MITM CA, RustFS and Postgres
 # credentials, kagent's bundled PostgreSQL). It persists across upgrades; kagent/install.sh creates it.
