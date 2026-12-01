@@ -10,3 +10,6 @@ mkdir -p /tmp/eda-helm; echo '{}' > /tmp/eda-helm/kagent-config.yaml    # empty 
 # The gateway holds the real Anthropic key; this one is a placeholder.
 PATH=$ANON_PATH DOCKER_CONFIG=$ANON_DOCKER_CONFIG HELM_REGISTRY_CONFIG=$ANON_HELM_REGISTRY_CONFIG ANTHROPIC_API_KEY=placeholder-gateway-holds-the-real-key \
   "$V/bin/kagent" --config /tmp/eda-helm/kagent-config.yaml install --provider Anthropic --timeout 20m
+# The CLI's rustfs-bucket-init Job keeps a trailing newline in its script that Flux's render drops; a Job's pod template is immutable, so Flux could not
+# adopt the substrate release. The Job has already run and is idempotent (it checks for the bucket first), so delete it and let Flux recreate it.
+kubectl --context kind-event-driven-ai -n ate-system delete job rustfs-bucket-init --ignore-not-found
