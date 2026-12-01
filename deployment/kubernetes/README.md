@@ -44,14 +44,14 @@ Flux (`deployment/flux`) installs and reconciles everything except what must not
 
 | Layer | Flux Kustomization | Contents |
 |---|---|---|
-| `platform` | `deployment/flux/platform` | namespaces, kagent (CRDs + chart, values inline), Agent Gateway (standalone chart, values inline), its NetworkPolicy |
+| `platform` | `deployment/flux/platform` | namespaces, Agent Substrate (4 releases), kagent (CRDs + chart, values inline), Agent Gateway (standalone chart, values inline), its NetworkPolicy |
 | `app` | `deployment/kubernetes/app` | namespace `eda`: redis, gate, intake, worker, jira-sim (`dependsOn` platform) |
 | `ingress`, `plane` (optional) | `deployment/flux/ingress`, `deployment/flux/plane` | Gateway API CRDs (standard, v1.6.0), the Agent Gateway **controller** (GatewayClass `agentgateway`, separate from the LLM gateway above), then Plane (`plane-enterprise`, free plan) with its Gateway and routes |
 | `agent` | `deployment/kubernetes/kagent` | MCP servers, ModelConfig, EgressPolicy, `sre-agent`, `reviewer-agent` (`dependsOn` platform and app) |
 
-Not in Flux: the kind cluster (`cluster/install.sh`), Agent Substrate and the first kagent install (`kagent/install.sh`, the kagent CLI, which generates Substrate's prerequisites; Flux adopts the kagent releases afterwards), and `app/install.sh`, which builds the image and creates every Secret and the catalog ConfigMap from `./secrets` (git-ignored). `up.sh` runs `cluster/install.sh`, `kagent/install.sh`, `app/install.sh`, then `deployment/flux/bootstrap.sh` (needs `GITHUB_TOKEN`; `BRANCH`, default `main`, must already contain `deployment/flux`).
+Not in Flux: the kind cluster (`cluster/install.sh`) and the one-time first install of Substrate and kagent (`kagent/install.sh`, the kagent CLI, which generates the key material, CAs and bundled PostgreSQL once; Flux adopts every Substrate and kagent release afterwards and owns their versions), and `app/install.sh`, which builds the image and creates every Secret and the catalog ConfigMap from `./secrets` (git-ignored). `up.sh` runs `cluster/install.sh`, `kagent/install.sh`, `app/install.sh`, then `deployment/flux/bootstrap.sh` (needs `GITHUB_TOKEN`; `BRANCH`, default `main`, must already contain `deployment/flux`).
 
-Change something by committing to that branch. Rebuild the image or change the catalog by rerunning `app/install.sh` (the `:dev` tag is invisible to Flux, so the script restarts the services). Watch it with `flux --context kind-event-driven-ai get kustomizations --watch`. `down.sh` removes the cluster; `job-cost.sh <job-id>` reports a job's LLM cost.
+Change something by committing to that branch. To upgrade kagent, Substrate (keep its four releases equal), the gateways or Plane, bump the chart `version` in the matching file under `deployment/flux`; the pins in `cluster/install.sh` (`KAGENT_TAG`) only matter for a fresh cluster's first install, so keep them equal to the Flux versions. Rebuild the image or change the catalog by rerunning `app/install.sh` (the `:dev` tag is invisible to Flux, so the script restarts the services). Watch it with `flux --context kind-event-driven-ai get kustomizations --watch`. `down.sh` removes the cluster; `job-cost.sh <job-id>` reports a job's LLM cost.
 
 ## Other environments
 Reuse the same Kustomizations on another cluster with its own `clusters/<name>/` directory, and change:

@@ -1,5 +1,5 @@
 # Same releases the kagent CLI installed (release names kagent-crds and kagent), so Flux adopts the running ones as an upgrade.
-# Agent Substrate (ate-system) and the first kagent install are NOT here: kagent/install.sh runs the CLI, which generates Substrate's prerequisites.
+# Substrate is in substrate.yaml. Only the one-time first install is a script (kagent/install.sh runs the CLI, which generates Substrate's key material).
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: HelmRepository
 metadata: {name: kagent, namespace: flux-system}
@@ -21,7 +21,7 @@ apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata: {name: kagent, namespace: flux-system}
 spec:
-  dependsOn: [{name: kagent-crds}]
+  dependsOn: [{name: kagent-crds}, {name: substrate}]
   interval: 1h
   timeout: 20m
   releaseName: kagent
@@ -40,6 +40,8 @@ spec:
     providers:
       default: anthropic
       anthropic: {apiKey: placeholder-gateway-holds-the-real-key}   # the gateway holds the real key
+      azureOpenAI: {config: {apiVersion: "2024-10-21"}, model: gpt-5-mini}   # unused defaults the CLI sets; kept so Flux matches the CLI's values
+      openAI: {config: {apiFormat: responses}, model: gpt-5-mini}
     substrateWorkerPool:
       create: true
       replicas: 4             # one worker runs one actor at a time: with 1, only one ticket's agent runs while the rest wait

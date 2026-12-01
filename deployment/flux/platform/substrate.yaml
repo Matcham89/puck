@@ -1,0 +1,95 @@
+# Agent Substrate (gVisor sandbox + egress), the same four releases the kagent CLI installed. To upgrade, change the chart versions here
+# (keep them equal, and in step with kagent in kagent.yaml). Values are what the CLI generated, read back with `helm get values`.
+# NOT in git: the key material the CLI generated once at first install (actor-id CA and JWT pools, podcert CAs, egress MITM CA, RustFS and Postgres
+# credentials, kagent's bundled PostgreSQL). It persists across upgrades; kagent/install.sh creates it.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata: {name: substrate, namespace: flux-system}
+spec: {type: oci, interval: 1h, url: "oci://ghcr.io/kagent-dev/substrate/helm"}
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata: {name: substrate-crds, namespace: flux-system}
+spec:
+  interval: 1h
+  releaseName: substrate-crds
+  targetNamespace: ate-system
+  storageNamespace: ate-system   # where the CLI stored the release, so Flux adopts it instead of reinstalling
+  chart: {spec: {chart: substrate-crds, version: 1.0.0, sourceRef: {kind: HelmRepository, name: substrate}}}
+  install: {crds: CreateReplace}
+  upgrade: {crds: CreateReplace}
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata: {name: substrate-podcert, namespace: flux-system}
+spec:
+  dependsOn: [{name: substrate-crds}]
+  interval: 1h
+  releaseName: substrate-podcert
+  targetNamespace: podcertificate-controller-system
+  storageNamespace: podcertificate-controller-system
+  chart: {spec: {chart: substrate-podcert, version: 1.0.0, sourceRef: {kind: HelmRepository, name: substrate}}}
+  values:
+    postgresClients:
+    - kagent/kagent-controller=kagent_owner_user
+    - kagent/kagent-controller=kagent_readwrite_user
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata: {name: substrate-atelet, namespace: flux-system}
+spec:
+  dependsOn: [{name: substrate-podcert}]
+  interval: 1h
+  timeout: 10m
+  releaseName: substrate-atelet
+  targetNamespace: ate-system
+  storageNamespace: ate-system
+  chart: {spec: {chart: substrate-atelet, version: 1.0.0, sourceRef: {kind: HelmRepository, name: substrate}}}
+  values:
+    ateApi:
+      authorization:
+        bootstrapOwners:
+        - spiffe://cluster.local/ns/kagent/sa/kagent-controller
+        - system:serviceaccount:ate-system:ate-client
+    atenetRouter:
+      ingressAllowedSPIFFEIDs:
+      - spiffe://cluster.local/ns/kagent/sa/kagent-controller
+    credentialProvider:
+      namespacePolicies:
+      - allowedNamespaces: [kagent]
+        atespace: kagent
+    objectStore:
+      backend: s3
+      credentialsSecret: kagent-rustfs-credentials
+      endpoint: http://rustfs.ate-system.svc:9000
+      pathStyle: true
+      region: us-east-1
+    preview: [PerTemplateSnapshotLocation, GoldenEgressPolicy]
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata: {name: substrate, namespace: flux-system}
+spec:
+  dependsOn: [{name: substrate-atelet}]
+  interval: 1h
+  timeout: 10m
+  releaseName: substrate
+  targetNamespace: ate-system
+  storageNamespace: ate-system
+  chart: {spec: {chart: substrate, version: 1.0.0, sourceRef: {kind: HelmRepository, name: substrate}}}
+  values:
+    ateApi:
+      authorization:
+        bootstrapOwners:
+        - spiffe://cluster.local/ns/kagent/sa/kagent-controller
+        - system:serviceaccount:ate-system:ate-client
+    atelet: {enabled: false}      # the atelet DaemonSet is the substrate-atelet release above
+    atenetRouter:
+      ingressAllowedSPIFFEIDs:
+      - spiffe://cluster.local/ns/kagent/sa/kagent-controller
+    credentialProvider:
+      namespacePolicies:
+      - allowedNamespaces: [kagent]
+        atespace: kagent
+    postgres: {clientCertificates: {enabled: true}}
+    preview: [PerTemplateSnapshotLocation, GoldenEgressPolicy]
