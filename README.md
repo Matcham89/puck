@@ -17,7 +17,7 @@ One fine-grained PAT (`secrets/git_token`) covers puck plus the targets, **conte
 agent/        the bot's own knowledge: AGENTS.md, skills/, cards/   (read-only to the agent; it learns only via reviewed draft PRs)
 application/  services image: intake, worker, gate, jobs/logs UI, lint, Jira / Linear / Plane adapters + simulator, unit tests
 deployment/
-  flux/ the Flux bootstrap and its layers (platform: kagent and Agent Gateway; optional ingress and plane); kubernetes/ the manifests Flux applies (app/, kagent/, agentgateway/) plus cluster/ (kind + Substrate) and app/install.sh (image, secrets, catalog); up.sh runs them all. Optional plane/ holds the Plane route and first-run bootstrap.py
+  flux/ the Flux bootstrap and its layers (platform: kagent and Agent Gateway; optional ingress and plane); kubernetes/ the manifests Flux applies (app/, kagent/, agentgateway/) plus cluster/ (kind), kagent/install.sh (Substrate + first kagent install) and app/install.sh (image, secrets, catalog); up.sh runs them all. Optional plane/ holds the Plane route and first-run bootstrap.py
 tests/        end-to-end tests against a running cluster
 docs/         architecture write-up
 ```
