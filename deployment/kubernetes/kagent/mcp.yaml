@@ -1,5 +1,5 @@
 # Read-only MCP servers the agent can call for facts it cannot get inside the sandbox. None needs a token, so the agent still holds no credentials.
-# Applied by kagent/agent.sh before the agent. To add one: a Deployment+Service (or a hosted URL), a RemoteMCPServer, a `tools` binding in agent.yaml,
+# Applied by Flux (deployment/flux), with the agent. To add one: a Deployment+Service (or a hosted URL), a RemoteMCPServer, a `tools` binding in agent.yaml,
 # and its origin in the eda-gate EgressPolicy. A server that needs a token gets none here: put it behind the gate instead.
 #
 # In cluster (images pinned by digest, multi-arch index; both run unprivileged with no API token):

@@ -17,7 +17,9 @@ free_kb=$(docker run --rm alpine df -Pk / | awk 'NR==2{print $4}'); mem=$(docker
 
 # Pinned tooling: Substrate's cluster script and the kagent CLI (checksum verified).
 mkdir -p "$V/bin"
-[ -d "$V/substrate" ] || git clone -q --depth 1 --branch "$SUBSTRATE_TAG" https://github.com/agent-substrate/substrate "$V/substrate"
+# kagent only works with kagent's FORK of Agent Substrate (github.com/kagent-dev/substrate), never upstream agent-substrate/substrate. A clone of any other origin is replaced.
+SUBSTRATE_REPO=https://github.com/kagent-dev/substrate
+[ "$(git -C "$V/substrate" remote get-url origin 2>/dev/null)" = "$SUBSTRATE_REPO" ] || { rm -rf "$V/substrate"; git clone -q --depth 1 --branch "$SUBSTRATE_TAG" "$SUBSTRATE_REPO" "$V/substrate"; }
 if [ ! -x "$V/bin/kagent" ]; then
   asset=$(kagent_asset "$(uname -s)" "$(uname -m)")                     # the CLI for THIS platform; plain curl, no GitHub login needed
   base=https://github.com/kagent-dev/kagent/releases/download/$KAGENT_TAG

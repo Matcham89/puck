@@ -1,11 +1,12 @@
 #!/bin/sh
-# One command from nothing: kind cluster + Agent Substrate, kagent, Agent Gateway, the app, then the agent. Idempotent (safe to rerun).
-# Each component has its own dir and install script; run one alone to update just that part.
+# One command from nothing: kind cluster, Agent Substrate + kagent (CLI), then the image/secrets/catalog, then Flux, which installs everything else
+# (Agent Gateway, the app, the agent, Plane) and takes over kagent. Idempotent (safe to rerun).
+# Needs GITHUB_TOKEN (and BRANCH, default main) for flux/bootstrap.sh; that branch must already contain deployment/flux.
 set -eu
 cd "$(dirname "$0")/../.."; CTX=kind-event-driven-ai
-sh deployment/kubernetes/cluster/install.sh        # kind + Substrate
-sh deployment/kubernetes/kagent/install.sh         # agent runtime
-sh deployment/kubernetes/agentgateway/install.sh   # holds the Anthropic key; only the Substrate egress may reach it
-sh deployment/kubernetes/app/install.sh            # intake, worker, gate, redis, UI, secrets, target catalog
-sh deployment/kubernetes/kagent/agent.sh           # the agent definition
-echo "up. Send an event: kubectl --context $CTX -n eda port-forward svc/intake 18080:8080  then POST /events"
+sh deployment/kubernetes/cluster/install.sh        # kind cluster
+sh deployment/kubernetes/kagent/install.sh         # Agent Substrate + first kagent install (Flux adopts kagent afterwards)
+sh deployment/kubernetes/app/install.sh           # services image, secrets, target catalog
+sh deployment/flux/bootstrap.sh                    # Flux; it then reconciles platform, app and agent in order
+echo "flux is reconciling: flux --context $CTX get kustomizations --watch"
+echo "then send an event: kubectl --context $CTX -n eda port-forward svc/intake 18080:8080  and POST /events"

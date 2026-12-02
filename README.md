@@ -17,7 +17,7 @@ One fine-grained PAT (`secrets/git_token`) covers puck plus the targets, **conte
 agent/        the bot's own knowledge: AGENTS.md, skills/, cards/   (read-only to the agent; it learns only via reviewed draft PRs)
 application/  services image: intake, worker, gate, jobs/logs UI, lint, Jira / Linear / Plane adapters + simulator, unit tests
 deployment/
-  kubernetes/ one dir per component, each with an install.sh: cluster/ (kind + Substrate), kagent/, agentgateway/ (LLM gateway), app/ (services + catalog); up.sh runs them all. Optional: gateway/ (Gateway API + Agent Gateway controller) and plane/ (self-hosted Plane as the ticket tracker)
+  flux/ the Flux bootstrap and its layers (platform: kagent and Agent Gateway; optional ingress and plane); kubernetes/ the manifests Flux applies (app/, kagent/, agentgateway/) plus cluster/ (kind), kagent/install.sh (one-time Substrate + kagent first install) and app/install.sh (image, secrets, catalog); up.sh runs them all. Optional plane/ holds the Plane route and first-run bootstrap.py
 tests/        end-to-end tests against a running cluster
 docs/         architecture write-up
 ```
@@ -41,7 +41,8 @@ sh deployment/kubernetes/up.sh       # local kind cluster
 |---|---|
 | Configure repos and secrets | `sh setup.sh` |
 | Cluster from nothing | `sh deployment/kubernetes/up.sh` |
-| Rebuild and redeploy the services | `sh deployment/kubernetes/app/install.sh` |
+| Rebuild the image, refresh secrets and catalog | `sh deployment/kubernetes/app/install.sh` |
+| Change manifests or chart values | commit to the branch Flux tracks |
 | Tear down | `sh deployment/kubernetes/down.sh` |
 | Unit tests (in the image) | `docker build -f application/Dockerfile -t eda-services:test . && sh application/tests/run.sh` |
 | End-to-end (dry runs, no PRs) | `python3 tests/e2e.py [intake isolation skill lint jira]` |
