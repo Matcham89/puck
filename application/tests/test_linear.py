@@ -78,6 +78,18 @@ ok6 = expect(("mutation", {"id": "uuid-1", "state": "s-park"}) in m and not any(
 calls.clear(); linear.notify(job, "no-change", "x"); linear.notify(job, "validated-dry-run", "")
 ok6 = expect(len([1 for _, v in muts() if v.get("state") == "s-park"]) == 2, "notify: no-change and a dry run are parked too") and ok6
 ok7 = expect(linear.notify({"source": {"type": "jira", "key": "X-1"}, "ticket_key": "X-1"}, "published", "") == "skipped", "notify: skipped for non-linear jobs")
+# /skill comments
+fb = {"viewer": {"id": ME}, "issues": {"nodes": [{"id": "uuid-1", "comments": {"nodes": [{"id": "c1", "body": "/skill read the changelog on a chart bump", "user": {"id": ME}}, {"id": "c2", "body": "/skill not me", "user": {"id": "other"}},
+                                                                                         {"id": "c3", "body": "looks good", "user": {"id": ME}}]}}]}}
+seen = []; eda.skill_from_comment = lambda t, k, x: (seen.append((t, k, x)), "queued!")[1]
+def gql3(q, v=None):
+    calls.append((q.split("{")[0].split("(")[0].strip(), v)); return fb if q is linear.FEEDBACK else {}
+linear.gql = gql3
+calls.clear(); linear.scan_skill_comments(); linear.scan_skill_comments()
+ok7c = all([expect(seen == [("linear", "uuid-1", "read the changelog on a chart bump")], f"skill comment: only the owner's /skill, once: {seen}"),
+            expect(len([1 for _, v in muts() if v and "queued!" in v.get("body", "")]) == 1, "skill comment: the reply is posted on the issue")])
+calls.clear(); ok7d = expect(linear.reply(job, "ready") == "commented" and len(muts()) == 1 and "state" not in muts()[0][1], "reply: comments on the issue without changing its state")
+ok7e = expect(linear.reply({"source": {"type": "plane", "key": "x"}}, "hi") == "skipped", "reply: skipped for another tracker's job")
 linear.KEY_FILE = key + ".missing"
 ok8 = expect(linear.notify(job, "published", "") == "skipped", "notify: skipped without a key file")
 import time
@@ -85,4 +97,4 @@ calls = []; linear.poll_once = lambda: calls.append(1); linear.POLL = 0.01; line
 os.path.exists = (lambda orig: lambda p: True if p == linear.KEY_FILE else orig(p))(os.path.exists)
 linear.start(); time.sleep(0.1); linear.halt.set(); time.sleep(0.1); n = len(calls); time.sleep(0.1)
 ok9 = expect(n > 0 and len(calls) == n, "the poller stops polling once the worker is told to stop")
-sys.exit(0 if all([ok1, ok2, ok3, ok4, ok5, ok6, ok7, ok8, ok9]) else 1)
+sys.exit(0 if all([ok1, ok2, ok3, ok4, ok5, ok6, ok7, ok7c, ok7d, ok7e, ok8, ok9]) else 1)

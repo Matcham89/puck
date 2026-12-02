@@ -75,6 +75,14 @@ worker.plane = types.SimpleNamespace(notify=boom); EVENTS.clear()
 worker.finish("fj", {"source": {"type": "plane"}, "ticket_key": "AGT-1"}, "no-change", "x")
 check(any("comment failed" in m and l == "warn" for _, l, m in EVENTS), "a tracker that keeps raising is reported as a warning, never raised or silent")
 worker.jira, worker.linear, worker.plane = real
+# the person who asked for a skill change hears about the draft PR on their ticket
+told = []; worker.jobof = lambda j: {"id": j, "source": {"type": "linear", "key": "u1"}}
+worker.linear = types.SimpleNamespace(reply=lambda job, text: told.append(text)); worker.plane = types.SimpleNamespace(reply=lambda job, text: told.append(text))
+fj = {"source": {"type": "learning", "from": "orig", "note": "human feedback"}}
+worker.skill_reply(fj, "published", "https://x/pr/9 (CI passed)"); worker.skill_reply(fj, "no-change", "repo-specific")
+worker.skill_reply({"source": {"type": "learning", "from": "orig", "note": ""}}, "published", "u"); worker.skill_reply({"source": {"type": "plane", "key": "k"}}, "published", "u")
+check(len(told) == 4 and "pr/9" in told[0] and "Merge it" in told[0] and "No skill was changed: repo-specific" in told[2], f"a finished feedback job is reported on the original ticket (both trackers), and only that: {len(told)}")
+worker.jira, worker.linear, worker.plane = real
 # a job that dies with an exception still tells its ticket (it used to stay In Progress, silently)
 R.q.clear(); R.keys.clear(); told = []; R.hset("job:boom", mapping={"status": "running", "job": "{}"}); R.q.append("boom")
 worker.stop.clear(); worker.run = lambda jid: (_ for _ in ()).throw(RuntimeError("branch exists")); worker.jobof = lambda jid: {"id": jid}

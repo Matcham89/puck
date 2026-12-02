@@ -85,11 +85,23 @@ def learn(jid, job):
 
 NOTIFY_RETRY = 5
 
+def skill_reply(job, state, detail):
+    """A learning job that came from a person's feedback ends: tell them on the ticket the original job came from (comment only, no state change)."""
+    src = job.get("source") or {}
+    if src.get("type") != "learning" or src.get("note") != "human feedback" or state == "validated-dry-run": return
+    text = {"published": f"The skill change is ready for your review (draft PR): {detail}\nMerge it and the next run uses it.", "ci-failed": f"The skill change is open but CI is failing: {detail}",
+            "ci-timeout": f"The skill change is open but CI had not finished: {detail}", "no-change": f"No skill was changed: {detail}"}.get(state, f"I could not draft the skill change: {detail}")
+    try: orig = jobof(src["from"])
+    except Exception: return
+    for tracker in (linear, plane): tracker.reply(orig, text)
+
 def finish(jid, job, state, detail=""):
     """Terminal bookkeeping: queue any lesson, write the outcome back to the originating ticket (best effort) and log how that went."""
     if state in ("published", "validated-dry-run", "ci-failed", "ci-timeout"):
         try: learn(jid, job)
         except Exception as e: emit(jid, "done", f"could not queue the lesson: {str(e)[:150]}", "warn")
+    try: skill_reply(job, state, detail)
+    except Exception as e: emit(jid, "done", f"could not tell the ticket about the skill change: {str(e)[:120]}", "warn")
     for tracker in (jira, linear, plane):         # each notifies only its own job.source.type and answers "skipped" otherwise
         for attempt in range(3):                  # a blip in the tracker (or a restart of it) must not leave the ticket silent, In Progress and claimed
             try: res = tracker.notify(job, state, detail)

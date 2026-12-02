@@ -105,6 +105,33 @@ def poll_once():
             eda.enqueue(job)
             try: move(ref, lambda s: s["name"] == START_STATE); comment(ref, f"Picked up as job {job['id']} on {job['service']}. I will comment here with the result.")
             except Exception as e: eda.emit(job["id"], "queued", f"picked up, but could not update the Plane work item: {str(e)[:150]}", "warn")
+        try: scan_skill_comments(viewer, project)
+        except Exception as e: print("plane skill-comment scan failed:", str(e)[:200], flush=True)
+
+
+SKILL = re.compile(r"^\s*/skill\b[ :]*(.*)", re.S | re.I)
+
+
+def scan_skill_comments(viewer, project):
+    """A comment `/skill <what it should have done>` (by the key's owner) on a work item that already ran: queue the skill feedback job and reply on the item.
+    shortcut: lists the comments of every agent-labelled item that is started, backlog or done, once a poll; upgrade to the webhook when that list gets long."""
+    import eda
+    items = api("GET", f"/workspaces/{WORKSPACE}/projects/{project['id']}/work-items/?state_group__in=started,backlog,completed&expand=labels&per_page=50&fields=id,identifier,created_by_id,project_id")["data"]
+    for item in items:
+        if item.get("created_by_id") != viewer or not any(l.get("name") == TRIGGER for l in item.get("labels") or []): continue
+        ref = (project["id"], item["id"])
+        for c in api("GET", f"/workspaces/{WORKSPACE}/projects/{ref[0]}/work-items/{ref[1]}/comments/")["data"]:
+            m = SKILL.match(c.get("comment_stripped") or to_text(c.get("comment_html")))
+            if not m or c.get("created_by_id") != viewer or not eda.R.set(f"plane:skill:{c['id']}", "1", nx=True, ex=30 * 86400): continue
+            comment(ref, eda.skill_from_comment("plane", f"{ref[0]}/{ref[1]}", m.group(1)))
+
+
+def reply(job, text):
+    """Post a comment on the work item a job came from (no state change). 'skipped' for jobs from another tracker."""
+    src = job.get("source") or {}
+    if src.get("type") != "plane" or not os.path.exists(KEY_FILE): return "skipped"
+    try: comment(tuple(src["key"].split("/", 1)), text); return "commented"
+    except Exception as e: return f"comment failed: {str(e)[:120]}"
 
 
 def start():

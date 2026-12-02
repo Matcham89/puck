@@ -84,10 +84,28 @@ ok6 = expect(any(d == {"state_id": "s-back"} for _, _, d in w) and any("&lt;b&gt
 ok7 = expect(plane.notify({"source": {"type": "linear", "key": "X"}, "ticket_key": "X-1"}, "published", "") == "skipped", "notify: skipped for non-plane jobs")
 STATES[:] = [s for s in STATES if s["name"] != "In Review"]; calls.clear(); plane.notify(job, "published", "u")
 ok7b = expect(not any(m == "PATCH" for m, _, _ in calls), "notify: no In Review state in the project means no move, no error")
+# /skill comments: only the key owner's, only on agent-labelled items that already ran, once per comment
+comments = {"w1": [{"id": "c1", "comment_stripped": "/skill when a bump has a changelog, read it first", "created_by_id": ME}, {"id": "c2", "comment_stripped": "/skill from someone else", "created_by_id": "other"},
+                   {"id": "c3", "comment_stripped": "thanks!", "created_by_id": ME}], "w9": [{"id": "c9", "comment_stripped": "/skill on an item I did not create", "created_by_id": ME}]}
+def api2(method, path, data=None):
+    calls.append((method, path.split("?")[0], data))
+    if "/work-items/?" in path: return {"data": [{"id": "w1", "identifier": "AGT-7", "created_by_id": ME, "project_id": PROJ, "labels": [{"name": "agent"}]},
+                                                  {"id": "w9", "identifier": "AGT-9", "created_by_id": "other", "project_id": PROJ, "labels": [{"name": "agent"}]},
+                                                  {"id": "w8", "identifier": "AGT-8", "created_by_id": ME, "project_id": PROJ, "labels": [{"name": "bug"}]}]}
+    if method == "GET" and path.endswith("/comments/"): return {"data": comments[path.split("/work-items/")[1].split("/")[0]]}
+    return {}
+plane.api = api2; seen = []; eda.skill_from_comment = lambda t, k, x: (seen.append((t, k, x)), "queued!")[1]
+calls.clear(); plane.scan_skill_comments(ME, {"id": PROJ}); posts = [d["comment_html"] for m, _, d in writes() if m == "POST"]
+ok7c = all([expect(seen == [("plane", "p1/w1", "when a bump has a changelog, read it first")], f"skill comment: only the owner's /skill on an agent item that is theirs is acted on: {seen}"),
+            expect(posts == ["<p>queued!</p>"], "skill comment: the reply is posted on the work item")])
+n = len(seen); plane.scan_skill_comments(ME, {"id": PROJ}); ok7d = expect(len(seen) == n, "skill comment: the same comment is never acted on twice")
+plane.api = api
+calls.clear(); ok7e = expect(plane.reply(job, "the draft PR is up") == "commented" and any("draft PR" in d["comment_html"] for m, _, d in writes() if m == "POST") and not any(m == "PATCH" for m, _, _ in calls), "reply: comments on the work item without changing its state")
+ok7f = expect(plane.reply({"source": {"type": "linear", "key": "x"}}, "hi") == "skipped", "reply: skipped for another tracker's job")
 plane.KEY_FILE = key + ".missing"
 ok8 = expect(plane.notify(job, "published", "") == "skipped", "notify: skipped without a key file")
 calls = []; plane.poll_once = lambda: calls.append(1); plane.POLL = 0.01; plane.halt.clear()
 os.path.exists = (lambda orig: lambda p: True if p == plane.KEY_FILE else orig(p))(os.path.exists)
 plane.start(); time.sleep(0.1); plane.halt.set(); time.sleep(0.1); n = len(calls); time.sleep(0.1)
 ok9 = expect(n > 0 and len(calls) == n, "the poller stops polling once the worker is told to stop")
-sys.exit(0 if all([ok0, ok1, ok2, ok3, ok4, ok4b, ok5, ok6, ok7, ok7b, ok8, ok9]) else 1)
+sys.exit(0 if all([ok0, ok1, ok2, ok3, ok4, ok4b, ok5, ok6, ok7, ok7b, ok7c, ok7d, ok7e, ok7f, ok8, ok9]) else 1)

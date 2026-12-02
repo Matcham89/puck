@@ -50,4 +50,9 @@ def handle_post(h):
             eda.setf(jid, status="queued", stage="queued", retry="1"); eda.R.lpush("jobs", jid)
             eda.emit(jid, "queued", "retry requested from the UI")
         redirect(h, f"/ui/jobs/{jid}"); return True
+    m = re.fullmatch(r"/ui/jobs/([a-f0-9]{12})/feedback", path)
+    if m:
+        try: redirect(h, f"/ui/jobs/{eda.feedback_job(m.group(1), parse_qs(eda.body_of(h).decode(errors='replace')).get('text', [''])[0])}")
+        except ValueError as e: eda.reply(h, 400, {"error": str(e)})
+        return True
     return False

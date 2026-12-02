@@ -11,7 +11,7 @@ Status (2026-11-30): Phase 1 works end to end on a local kind cluster against li
 - CI on `home-cluster` is `flate` (replaced the deprecated flux-local, whose test job had only been checking 5 Kustomizations); a PR's `Test` renders the whole tree.
 - Observability: agentgateway keeps a request log with prompts (`llm: full`), the kagent UI is on, the substrate worker pool runs 4 workers. Web UI is jobs and logs only, with a repo filter.
 
-**Merged:** #11 adapter, #12 start state by name, #13 jobs-and-logs UI, #15 gateway logging + 4 substrate workers, #16 review loop on concerns, #18 three review rounds + reachable restore URL + Backlog parking. **Open:** the round F hardening branch (below).
+**Merged:** #11 adapter, #12 start state by name, #13 jobs-and-logs UI, #15 gateway logging + 4 substrate workers, #16 review loop on concerns, #18 three review rounds, #22 round F/G/H hardening (helm-values and flux lint, deletions, discovery, rendered evidence), #24 self-hosted Plane + Gateway API ingress. **Open:** the feedback-to-skill work (`/skill` comments, `./skill`, shared skill rules, `agent/README.md`) and two skill PRs the pipeline wrote from feedback (puck#26 `remove-gitops-app`, puck#28 a `helm-chart-change` update). **Next:** Phase 6, run it on a server (below).
 
 **Known gaps** (each becomes a gate, an eval case or a fix, not more prompt text):
 - **Wrong Helm values type.** Built (`helm-values` lint, `lint.type_diffs`): a HelmRelease value whose type differs from the chart's own `helm show values` default is rejected. Limits: keys the chart leaves commented out or null have no default to compare, and a chart that cannot be fetched is skipped. The CHR-25 case that prompted it was a misdiagnosis: qdrant chart 1.18.2 does support `apiKey.valueFrom` (it reads the secret with `lookup` at render time), so a human should still check ordering (the Secret must exist before the HelmRelease renders).
@@ -23,7 +23,7 @@ Status (2026-11-30): Phase 1 works end to end on a local kind cluster against li
 - The GitHub token covers everything the owner has; the catalog is what limits it to one repo. Narrow it before more repos are added.
 - Plane specifics: webhooks are possible without a tunnel (Plane and the intake are in the same cluster; the signature is a hex HMAC in `X-Plane-Signature`) but polling is what is built and verified. The chart ships public example secrets; supply your own (`external_secrets.app_keys_existingSecret`) before exposing it. The worker pod can lose a SIGTERM that arrives before Python installs its handler (a PID 1 quirk): two rollouts back to back left a zombie worker that kept polling.
 - Not built yet: the chat agent that files tickets, the router and domain packs (Phase 2).
-- **Next: a clear path from "I did not like how it handled that job" to a new or changed skill** (below).
+- **Next: an eval case per feedback, then update-vs-add matching** (see "From a disappointing job to a skill").
 
 ## The improve loop (what happens next, repeated several times)
 1. **Clean up:** delete the last batch of test tickets, close their draft PRs, delete their branches.
@@ -76,13 +76,52 @@ Taken as proposals to validate, not decisions. Scope here stays one repo (`home-
 | Spec-first planning before an auto-ticketing orchestrator (9) | Out of scope; applies when the chat agent files tickets |
 | Filesystem MCP instead of git/grep (10) | Not adopted; agrees with the review |
 
-## Next: from a disappointing job to a skill
-Today a lesson reaches the agent only when the agent writes one itself (a `LEARNED.md` in its own job, gated by `lesson_check`). The human who just read a weak PR has no direct route. The path to build, deterministic where it can be:
-1. **Say it where the work is.** A comment on the ticket or the PR beginning `/skill ...` (or a `skill-feedback` label with the comment as the text) is the trigger. The poller already reads both trackers.
-2. **A job of type `learning`, seeded with evidence.** The gate gives the agent the job's ticket, diff, PR body, reviewer findings and the human's words, and asks for the smallest change to `agent/skills/` or `agent/cards/`: edit an existing skill if one covers the topic (found by name and description), else add one.
-3. **The same gates as self-learning:** `lesson_check` (size, general, no ticket keys or repo names), the validator for skill structure, protected paths, then a draft PR to puck for the human to merge. Nothing goes live unreviewed.
-4. **An eval case from the same evidence.** The ticket that disappointed becomes a case in `evals/run.py`, so the skill is proven by rerunning it, not asserted.
-5. **Close the loop in the tracker:** a comment on the ticket linking the skill PR.
+## From a disappointing job to a skill (built)
+Three routes into one pipeline (`docs/getting-started.md`, "Teach the agent"): a `/skill <words>` comment on the Plane or Linear ticket, the feedback form on the job page, or `./skill` by hand. The first two queue a learning job on the knowledge repo, seeded with the ticket, the agent's PR text, files, what the checks and reviewer flagged and the person's words; the result is a draft PR you review, and its link is posted back on the ticket. The rules for a skill live in one module (`application/skills.py`) used by the gate and by `./skill check`, and `agent/README.md` explains the folder.
+Proven live: feedback on the metrics-server removal gave a new `remove-gitops-app` skill (puck#26); a `/skill` comment on a Plane work item gave an update to `helm-chart-change` that covers HelmRelease value overrides and asks the agent to verify a field value exists and name the chart value path (puck#28), the queued reply and the PR link both appeared on the work item. Found on the way: the local catalog had no `knowledge` entry, so every earlier trial ran with no rules, cards or skills; two existing skills broke the gate's own rule (a ticket key each), now fixed.
+Still to build, in this order:
+1. **An eval case from the same evidence**, so a skill is proven by rerunning the ticket that disappointed, not asserted.
+2. **Update-vs-add by search**: today the agent is told to list `agent/skills/` first (it chose well twice); a deterministic match of the feedback against skill names and descriptions would hand it the likely candidate.
+3. **Skill health**: which skill a run followed, so unused or contradicting skills are visible, and a size report before the 60 000-character cap bites.
+4. **Jira** has no comment trigger (webhook based); the form and `./skill` work for it.
+
+## Evals grow from use (decision, 2026-11-30)
+Evals will come mostly from real, daily use, not from guessing ahead: where an output is deterministic we gate it (lints, the gate, `lesson_check`), and the rest is learned by using the tool on actual tasks and turning each disappointment into a skill (`/skill`) and, when it is worth it, a case in `evals/run.py`. We do not build a large eval suite in advance. Two guards keep that honest: (1) skills never go live unreviewed (a draft PR you merge), so a missing eval blocks nothing but is a risk to watch; (2) `application/evals/reasons.py` is run after each batch of real work, and each skill PR carries the feedback job it came from, so a regression case can be written from the evidence later. Revisit when skills start to contradict each other or the 60 000-character knowledge budget gets tight.
+
+## Phase 6: run it on a server and use it from a URL (planned, not this session)
+Goal: fork puck, run it on a dedicated Kubernetes cluster on the standalone server, deployed by Flux, and use it from the laptop through URLs only: Plane to file and review tickets, the puck UI for jobs, logs and feedback. The laptop runs nothing and can be off. The kind cluster stays as the place to try a change before it goes to the server.
+
+**What is already portable.** Everything but the install scripts is plain YAML (`deployment/kubernetes/*`); CI builds the multi-arch image to GHCR; the trackers poll (no inbound webhook, no tunnel); Plane, the Gateway API routes and the agent gateway controller are already in-cluster components with charts.
+
+**Decided (2026-12-01).** These were raised as risks and the owner made the call; they are recorded so nobody reopens them by accident.
+| # | Topic | Decision | Revisit when |
+|---|---|---|---|
+| 1 | Authentication | **LAN only**, no auth in front of the puck UI or `POST /events` for now. The aim is to build trust in the agent, and the only people on the network are the owner's. | the UI is reachable from outside the LAN, or anyone else can reach it. Then: Agent Gateway JWT/OIDC (authentik) or VPN, and authenticate or remove `/events`. |
+| 2 | Plane secrets | Plane's public example secrets are acceptable on the LAN. | same as 1 (`external_secrets.app_keys_existingSecret`, `env.requireExplicitSecrets=true`). |
+| 3 | Substrate | Fine on a real cluster: it only needs enabling. Substrate is GA now and behaves very differently from the early versions that caused trouble in home-cluster; the old "disabled" comments there do not apply. | Enabling means the feature gates `ClusterTrustBundle`, `ClusterTrustBundleProjection`, `PodCertificateRequest` and `certificates.k8s.io/v1beta1` on the API server and kubelets (Talos machine config, or kind config), unless the server's Kubernetes version already has them on. A dry-run job reaching `validated-dry-run` stays the first milestone: it is cheap and proves the enablement. |
+| 4 | GitHub token | Owner-wide, accepted: changes come in from everywhere and the catalog limits what the agent may touch. | the agent gets repos you would not want it to push branches to. Then a per-repo token or a GitHub App. |
+| 5 | Which cluster | **A new, dedicated cluster** on the standalone server, with its own path in the Flux repo. The agent only ever opens draft PRs on the repo that defines its own cluster; a human merges; the future auto-merge rung (Phase 4) is never allowed for that repo's `flux/` paths. | n/a |
+| 6 | Backups | **Not needed.** The tool does what the owner does today (tell an AI to fix something); tickets and job history are working notes, not records, and are cheap to recreate. A lost server means redeploying from git. | tickets start to hold information that exists nowhere else. |
+
+**Still to do before it runs on the server** (engineering, not decisions):
+| # | Issue | What to do |
+|---|---|---|
+| a | **Config and secrets are local files today** (`catalog.json` git-ignored, `secrets/*`). | The catalog becomes a ConfigMap in the Flux repo, per environment. Secrets come from ExternalSecrets (Bitwarden, as in home-cluster) or SOPS; never plaintext in git. Keep `~/puck` the agnostic upstream and the fork personal: the fork's catalog `puck` entry points at the fork, so learned skills land there. |
+| b | **Images are `localhost:5001/eda-services:dev`.** | Reference the GHCR image by release tag or digest (CI already pushes it multi-arch). |
+| c | **Install is shell scripts.** | Kustomize base for puck's own manifests; HelmReleases for the platform (Gateway API CRDs, Agent Gateway controller, kagent, Substrate) and Plane (`plane-enterprise`, free plan). The scripts stay as the reference and the kind dev loop. |
+| d | **URL, DNS, TLS on the LAN.** Plane trusts only the origin in `licenseDomain` (today `localhost:8090`). | A LAN hostname (MetalLB address plus DNS or a hosts entry), a cert-manager issuer if HTTPS is wanted, a Gateway listener; the puck UI on its own host. Change the Plane origin and the gateway together. |
+| e | **Bootstrap of Plane** (`bootstrap.py`: admin, workspace, project, labels, API key) is a one-off script. | Run once by hand against the server, or turn it into a Job; the key becomes a secret. |
+| f | **Job history lives in Redis.** | Decide whether to keep it across restarts (a PVC) or accept losing it (decision 6 says it is acceptable). |
+| g | One server is one failure domain. | Acceptable; add an alert when the queue stalls. |
+
+**Order of work.**
+1. Pre-flight in this repo (done or tracked here): everything merged to `main`, the docs current, the tests green, the install scripts documented.
+2. Server cluster up (Talos or kind-style config) with the Substrate gates enabled; smoke-test Substrate (decision 3).
+3. Platform by Flux: Gateway API CRDs, the Agent Gateway controller, kagent, Substrate, and cert-manager if HTTPS is wanted; a Gateway listener on the LAN (items c, d).
+4. puck's own manifests as a Kustomize base the Flux repo points at (the scripts in `deployment/kubernetes/` become the reference, not the mechanism): app, gate, intake, worker, Redis, the catalog ConfigMap, ExternalSecrets, the GHCR image by tag (items a, b, c).
+5. Plane by HelmRelease (`plane-enterprise`, free plan, bundled Postgres is fine under decision 6); `bootstrap.py` run once (item e); Plane polling on.
+6. The URL working from the laptop over the LAN, then a real ticket end to end.
+7. Then move the day-to-day tickets over; keep the kind cluster for trying changes.
 
 ## Principles it follows
 - **Trust ladder.** Every PR reviewed by me, then sampled, then agent-merged for narrow classes with strong verification. Never skip a rung.
@@ -121,13 +160,13 @@ Linear issue -> intake adapter -> queue -> router -> specialist agent -> gate ->
 | 3 | Burn-in on real tickets in my own projects (**started**: ~22 test tickets, see the improve loop) | ~20 real tickets reviewed; each repeated mistake turned into a gate or eval case; weekly sample of outputs |
 | 4 | Merge eligibility for the narrow classes | a month of sampled merges with no revert |
 | 5 | Head chef for tickets that span domains | a real ticket needed two specialists; subtask ordering and PR strategy decided from that case |
-| 6 | Always-on host (small VM or k3s) | agents work while I am away; alerting if the queue stalls |
+| 6 | Run it on a server, use it from a URL (**planned, next**; see "Phase 6" below) | the fork runs on a dedicated cluster on the standalone server, deployed by Flux; Plane and the puck UI are reached by URL from the laptop behind authentication; the laptop runs nothing; backups restore |
 
 ## Open questions
 - Which repos and companies first, and who owns the tokens for each. The current token is broader than needed (see known gaps).
 - What the chat agent that files tickets looks like, and whether a webhook (tunnel) is worth it over polling.
 - Linear free plan: 2 teams and a 250-issue cap, so archive finished issues; check the current limits on the pricing page (the page I read may be out of date). API and webhooks are included, API keys are rate limited to about 2,500 requests per hour.
-- Hosting: laptop kind cluster for now; when to move it, and what that costs.
+- Hosting: decided, see Phase 6. Open there: which cluster (new, dedicated one vs the existing home-cluster), the domain and TLS, and which identity provider fronts the UI.
 - GitHub App versus fine-grained tokens, and when.
 
 ## Sources

@@ -14,7 +14,8 @@ An event-driven SRE agent: a Jira label or `POST /events` becomes a validated, d
 One fine-grained PAT (`secrets/git_token`) covers puck plus the targets, **contents and pull requests write, those repos only**. The bot opens draft PRs on `<TICKET>/<change>` branches and never merges, so learned skills reach the agent only after a human reviews them. Enable branch protection (required review, no bypass) on puck and the targets, because the token alone does not stop a merge.
 
 ```
-agent/        the bot's own knowledge: AGENTS.md, skills/, cards/   (read-only to the agent; it learns only via reviewed draft PRs)
+agent/        the bot's own knowledge: AGENTS.md, skills/, cards/   (read-only to the agent; it learns only via reviewed draft PRs; see agent/README.md)
+skill         `./skill list|new|edit|check|publish`: add or change a skill by hand with the gate's own checks
 application/  services image: intake, worker, gate, jobs/logs UI, lint, Jira / Linear / Plane adapters + simulator, unit tests
 deployment/
   flux/ the Flux bootstrap and its layers (platform: kagent and Agent Gateway; optional ingress and plane); kubernetes/ the manifests Flux applies (app/, kagent/, agentgateway/) plus cluster/ (kind), kagent/install.sh (one-time Substrate + kagent first install) and app/install.sh (image, secrets, catalog); up.sh runs them all. Optional plane/ holds the Plane route and first-run bootstrap.py
@@ -28,6 +29,8 @@ All scripts run from the repo root. Runtime state is git-ignored: `secrets/`, `v
 `POST /events` or `POST /webhooks/jira` -> **intake** (validate against `catalog.json`, enqueue in Redis) -> **worker** (A2A to the kagent agent in a gVisor sandbox) -> **gate** (no-LLM lint) -> **publish** (branch `<TICKET>/<change>`, draft PR). Failures return to the agent as a structured handoff (Objective, Artifact, Evidence, Status, Blockers, Next Action), max 3 attempts.
 
 New here? Read [docs/getting-started.md](docs/getting-started.md).
+
+Today this deploys to a **local kind cluster** (`sh deployment/kubernetes/up.sh`). Running it on a dedicated server behind a URL, deployed by Flux, is planned and not yet supported: the risks and the order of work are in [docs/personal-agent-plan.md](docs/personal-agent-plan.md) (Phase 6). The UI and `/events` have no authentication by design for now (LAN only, decided); put authentication in front before anything beyond the LAN can reach them.
 
 ## Quick start
 ```sh

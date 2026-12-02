@@ -1,6 +1,6 @@
 ---
 name: document-backup-posture
-description: Use when asked to document the backup, recovery or DR posture of a system in a repository (e.g. KAN-19). Keeps the write-up verified, and separates what exists from what is not configured.
+description: Use when asked to document the backup, recovery or DR posture of a system in a repository Keeps the write-up verified, and separates what exists from what is not configured.
 ---
 1. Find the evidence first: `rg -n -i 'backup|snapshot|restore|retention|replica|pitr|velero|cronjob|persistentvolume|storageclass' <paths>`. Check manifests, Helm values, Terraform, CronJobs, scripts and docs.
 2. For every claim, note the file and line that proves it (schedule, retention, target, storage location). No file, no claim.
