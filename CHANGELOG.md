@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.7.0](https://github.com/Matcham89/puck/compare/v0.6.0...v0.7.0) (2026-12-02)
+
+
+### Features
+
+* **deploy:** deploy the kind cluster with Flux ([31e2a82](https://github.com/Matcham89/puck/commit/31e2a82462e448dc570e5f72489193b61cdb9d29))
+* **deploy:** manage Agent Substrate with Flux ([2232dd5](https://github.com/Matcham89/puck/commit/2232dd56a648f76bf8225a118ff4056fa3008aa4))
+* **deploy:** reconcile the kind deployment with Flux ([7267eb3](https://github.com/Matcham89/puck/commit/7267eb332a7d72eb5324379654d39b21dc4c2322))
+* **feedback:** teach the agent from a disappointing job (job page form -&gt; learning job -&gt; skill draft PR) ([3f3e034](https://github.com/Matcham89/puck/commit/3f3e034cfd8dbb5a06ffa06ea36da012eccdf442))
+* **skills:** /skill comment trigger, ./skill command, shared skill rules, agent/README ([f5fa4cb](https://github.com/Matcham89/puck/commit/f5fa4cbfbc51f24fde4c529115587f5cc04c2d44))
+* **skills:** /skill comment trigger, ./skill command, shared skill rules, feedback form, phase 6 plan ([25be225](https://github.com/Matcham89/puck/commit/25be2258ca80b6a1d631c26260bc38ac7169a631))
+
+
+### Bug Fixes
+
+* **deploy:** delete the CLI's bucket-init Job so Flux can adopt substrate ([2535802](https://github.com/Matcham89/puck/commit/25358026b8c2299ae899ef94361c3800a23c6688))
+* **deploy:** keep the kagent CLI for Substrate, let Flux adopt kagent ([8ad77a2](https://github.com/Matcham89/puck/commit/8ad77a24f388fa2c516dbd0253603374eb26d20c))
+* **deploy:** use kagent's fork of Agent Substrate everywhere ([b437684](https://github.com/Matcham89/puck/commit/b43768459c615331daee391c5c2fab2f360a92fd))
+* **skills:** list changed files, not directories, in the publish PR body ([345007d](https://github.com/Matcham89/puck/commit/345007d7c334dbd9f93c3c827deaeef3c9139f13))
+
+
+### Documentation
+
+* **agent:** verify k8s field values and cite chart value path ([af86057](https://github.com/Matcham89/puck/commit/af86057aa57791fa938d60149e1085344604f2c0))
+* **agent:** verify k8s field values and cite chart value path ([9566b2d](https://github.com/Matcham89/puck/commit/9566b2d926028c7036dcba3c9e4fea6b2c7527e1))
+* evals grow from use; phase 6 plan (server, URL, risks); status ([9b7cc31](https://github.com/Matcham89/puck/commit/9b7cc31d60d81df75977f7f8d53fec6026307733))
+* **readme:** local kind only today; pointer to the server plan ([f938e55](https://github.com/Matcham89/puck/commit/f938e554cfccd2cd8d6de978774caa592a21deff))
+* record phase 6 decisions (LAN only, Substrate, dedicated cluster, no backups) and remaining work ([b878c74](https://github.com/Matcham89/puck/commit/b878c74dd748a8a2ac43657616ecc1c48d758408))
+
 ## [0.6.0](https://github.com/Matcham89/puck/compare/v0.5.3...v0.6.0) (2026-11-30)
 
 
